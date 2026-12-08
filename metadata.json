@@ -1,0 +1,6 @@
+{
+  "name": "Asisten Lapangan ShopeeFood",
+  "description": "Asisten strategi lapangan, radar spot kuliner Bogor & Ciomas, pencatat order, dan kalkulator cuan harian untuk mitra pengemudi ShopeeFood.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

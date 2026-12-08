@@ -1,0 +1,437 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  Banknote,
+  Calculator,
+  CheckCircle2,
+  Fuel,
+  MinusCircle,
+  Target,
+  Wallet,
+} from 'lucide-react';
+import type { DailyFinance } from '../types/field';
+import {
+  calculateDailyNetProfit,
+  evaluateTripEfficiency,
+  formatRupiah,
+} from '../utils/fieldLogic';
+
+interface DompetBbmTabProps {
+  finance: DailyFinance;
+  onUpdateFinance: (patch: Partial<DailyFinance>) => void;
+}
+
+function parseNumericInput(raw: string): number {
+  const digits = raw.replace(/[^0-9]/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+function parseDecimalInput(raw: string): number {
+  const normalized = raw.replace(',', '.').replace(/[^0-9.]/g, '');
+  const val = parseFloat(normalized);
+  return Number.isFinite(val) ? val : 0;
+}
+
+export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
+  finance,
+  onUpdateFinance,
+}) => {
+  // Trip Efficiency Calculator State
+  const [distanceRaw, setDistanceRaw] = useState('5');
+  const [fareRaw, setFareRaw] = useState('16000');
+  const [parkingRaw, setParkingRaw] = useState('2000');
+  const [isEditingTarget, setIsEditingTarget] = useState(false);
+
+  const profit = calculateDailyNetProfit(finance);
+  const tripEval = evaluateTripEfficiency({
+    distanceKm: parseDecimalInput(distanceRaw),
+    fare: parseNumericInput(fareRaw),
+    parking: parseNumericInput(parkingRaw),
+  });
+
+  const statusStyles = {
+    cuan: {
+      box: 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100',
+      label: 'text-emerald-700 dark:text-emerald-300',
+      Icon: CheckCircle2,
+    },
+    standar: {
+      box: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100',
+      label: 'text-amber-700 dark:text-amber-300',
+      Icon: MinusCircle,
+    },
+    boncos: {
+      box: 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/50 dark:text-red-100',
+      label: 'text-red-700 dark:text-red-300',
+      Icon: AlertTriangle,
+    },
+  }[tripEval.status];
+
+  const StatusIcon = statusStyles.Icon;
+
+  return (
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+      {/* Left: Pelacak Laba Bersih Harian */}
+      <section
+        aria-labelledby="daily-profit-heading"
+        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:col-span-6"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Wallet className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+            <h2
+              id="daily-profit-heading"
+              className="text-base font-bold text-slate-900 dark:text-zinc-50"
+            >
+              Pelacak Laba Bersih Harian
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsEditingTarget((v) => !v)}
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <Target className="h-3.5 w-3.5 text-[#EE4D2D]" aria-hidden="true" />
+            <span>{isEditingTarget ? 'Selesai' : 'Ubah Target'}</span>
+          </button>
+        </div>
+
+        {/* Net Profit & Target Progress Banner */}
+        <div className="mt-4 rounded-xl bg-slate-100/80 p-4 dark:bg-zinc-800/60">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                Laba Bersih Dibawa Pulang
+              </p>
+              <p
+                data-testid="net-profit-value"
+                className={`font-mono-num mt-0.5 text-3xl font-bold ${
+                  profit.netProfit < 0
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-slate-900 dark:text-zinc-50'
+                }`}
+              >
+                {formatRupiah(profit.netProfit)}
+              </p>
+            </div>
+
+            <div className="text-right">
+              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                Progres Target ({formatRupiah(finance.dailyTarget)})
+              </p>
+              <p
+                data-testid="target-progress-percent"
+                className="font-mono-num mt-0.5 text-lg font-bold text-[#EE4D2D] dark:text-[#FF7A59]"
+              >
+                {profit.progressPercent}%
+              </p>
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800"
+          >
+            <div
+              className="h-full rounded-full bg-[#EE4D2D] transition-all duration-300"
+              style={{ width: `${profit.progressPercent}%` }}
+            />
+          </div>
+
+          <p className="mt-2 text-xs font-medium text-slate-600 dark:text-zinc-400">
+            {profit.remainingToTarget === 0
+              ? 'Target harian tercapai! Tetap jaga keselamatan di jalan.'
+              : `Kurang ${formatRupiah(profit.remainingToTarget)} lagi untuk mencapai target harian.`}
+            {' · '}Total keluar: <span className="font-mono-num">{formatRupiah(profit.totalExpenses)}</span>
+          </p>
+
+          {isEditingTarget && (
+            <div className="mt-3 border-t border-slate-200 pt-3 dark:border-zinc-800">
+              <label
+                htmlFor="daily-target-input"
+                className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+              >
+                Target Bersih Harian (Rp)
+              </label>
+              <input
+                id="daily-target-input"
+                type="text"
+                inputMode="numeric"
+                value={finance.dailyTarget === 0 ? '' : String(finance.dailyTarget)}
+                onChange={(e) =>
+                  onUpdateFinance({ dailyTarget: parseNumericInput(e.target.value) })
+                }
+                placeholder="150000"
+                className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-semibold text-slate-900 focus:border-[#EE4D2D] focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Daily Income & Expense Inputs */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="gross-income-input"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+            >
+              Pendapatan Kotor (Rp)
+            </label>
+            <input
+              id="gross-income-input"
+              type="text"
+              inputMode="numeric"
+              value={finance.grossIncome === 0 ? '' : String(finance.grossIncome)}
+              onChange={(e) =>
+                onUpdateFinance({ grossIncome: parseNumericInput(e.target.value) })
+              }
+              placeholder="0"
+              className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="fuel-cost-input"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+            >
+              Biaya Bensin (Rp)
+            </label>
+            <input
+              id="fuel-cost-input"
+              type="text"
+              inputMode="numeric"
+              value={finance.fuelCost === 0 ? '' : String(finance.fuelCost)}
+              onChange={(e) =>
+                onUpdateFinance({ fuelCost: parseNumericInput(e.target.value) })
+              }
+              placeholder="0"
+              className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="food-cost-input"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+            >
+              Makan / Kopi (Rp)
+            </label>
+            <input
+              id="food-cost-input"
+              type="text"
+              inputMode="numeric"
+              value={finance.foodCost === 0 ? '' : String(finance.foodCost)}
+              onChange={(e) =>
+                onUpdateFinance({ foodCost: parseNumericInput(e.target.value) })
+              }
+              placeholder="0"
+              className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="parking-cost-input"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+            >
+              Biaya Parkir (Rp)
+            </label>
+            <input
+              id="parking-cost-input"
+              type="text"
+              inputMode="numeric"
+              value={finance.parkingCost === 0 ? '' : String(finance.parkingCost)}
+              onChange={(e) =>
+                onUpdateFinance({ parkingCost: parseNumericInput(e.target.value) })
+              }
+              placeholder="0"
+              className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            />
+          </div>
+        </div>
+
+        {/* Catatan Modal COD */}
+        <div className="mt-5 border-t border-slate-100 pt-4 dark:border-zinc-800">
+          <div className="flex items-center gap-2">
+            <Banknote className="h-4 w-4 text-[#EE4D2D]" aria-hidden="true" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+              Catatan Modal COD
+            </h3>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="cod-cash-input"
+                className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+              >
+                Uang Tunai Kembalian (Rp)
+              </label>
+              <input
+                id="cod-cash-input"
+                type="text"
+                inputMode="numeric"
+                value={finance.codCash === 0 ? '' : String(finance.codCash)}
+                onChange={(e) =>
+                  onUpdateFinance({ codCash: parseNumericInput(e.target.value) })
+                }
+                placeholder="100000"
+                className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="cod-deposit-input"
+                className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+              >
+                Saldo Deposit Aplikasi (Rp)
+              </label>
+              <input
+                id="cod-deposit-input"
+                type="text"
+                inputMode="numeric"
+                value={finance.codDeposit === 0 ? '' : String(finance.codDeposit)}
+                onChange={(e) =>
+                  onUpdateFinance({ codDeposit: parseNumericInput(e.target.value) })
+                }
+                placeholder="50000"
+                className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+            </div>
+          </div>
+
+          <p className="mt-2 text-xs text-slate-500 dark:text-zinc-400">
+            Total daya tampung COD siap jalan:{' '}
+            <strong className="font-mono-num text-slate-800 dark:text-zinc-200">
+              {formatRupiah(finance.codCash + finance.codDeposit)}
+            </strong>
+          </p>
+        </div>
+      </section>
+
+      {/* Right: Kalkulator Efisiensi Trip */}
+      <section
+        aria-labelledby="trip-calc-heading"
+        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:col-span-6"
+      >
+        <div className="flex items-center gap-2">
+          <Calculator className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+          <h2
+            id="trip-calc-heading"
+            className="text-base font-bold text-slate-900 dark:text-zinc-50"
+          >
+            Kalkulator Efisiensi Trip (Cek Cuan / Boncos)
+          </h2>
+        </div>
+
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">
+          <Fuel className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Asumsi motor matic 115cc: 1 liter / 42 km · Pertalite Rp10.000/L</span>
+        </p>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label
+              htmlFor="trip-distance-input"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+            >
+              Jarak Tempuh (km)
+            </label>
+            <input
+              id="trip-distance-input"
+              type="text"
+              inputMode="decimal"
+              value={distanceRaw}
+              onChange={(e) => setDistanceRaw(e.target.value)}
+              placeholder="5"
+              className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="trip-fare-input"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+            >
+              Ongkir Diterima (Rp)
+            </label>
+            <input
+              id="trip-fare-input"
+              type="text"
+              inputMode="numeric"
+              value={fareRaw}
+              onChange={(e) => setFareRaw(e.target.value)}
+              placeholder="16000"
+              className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="trip-parking-input"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+            >
+              Biaya Parkir (Rp)
+            </label>
+            <input
+              id="trip-parking-input"
+              type="text"
+              inputMode="numeric"
+              value={parkingRaw}
+              onChange={(e) => setParkingRaw(e.target.value)}
+              placeholder="2000"
+              className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            />
+          </div>
+        </div>
+
+        {/* Result Indicator Card */}
+        <div
+          data-testid="trip-eval-result"
+          data-status={tripEval.status}
+          className={`mt-4 rounded-xl border p-4 transition-colors duration-200 ${statusStyles.box}`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <StatusIcon className={`h-5 w-5 shrink-0 ${statusStyles.label}`} aria-hidden="true" />
+              <span className={`text-base font-bold ${statusStyles.label}`}>
+                Status: {tripEval.label}
+              </span>
+            </div>
+            <span className="font-mono-num text-sm font-bold">
+              {formatRupiah(tripEval.profitPerKm)}/km
+            </span>
+          </div>
+
+          <p className="mt-1.5 text-xs leading-relaxed opacity-90">
+            {tripEval.summary}
+          </p>
+
+          <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-current/15 pt-3 text-xs">
+            <div>
+              <dt className="opacity-75">Est. Bensin</dt>
+              <dd className="font-mono-num mt-0.5 font-bold">
+                {formatRupiah(tripEval.fuelCost)}
+              </dd>
+            </div>
+            <div>
+              <dt className="opacity-75">Parkir</dt>
+              <dd className="font-mono-num mt-0.5 font-bold">
+                {formatRupiah(tripEval.parking)}
+              </dd>
+            </div>
+            <div>
+              <dt className="opacity-75">Bersih Trip</dt>
+              <dd className="font-mono-num mt-0.5 font-bold">
+                {formatRupiah(tripEval.netProfit)}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+    </div>
+  );
+};
