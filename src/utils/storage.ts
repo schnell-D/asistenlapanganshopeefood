@@ -1,15 +1,18 @@
 import type {
   DailyFinance,
+  DailyFinanceHistoryEntry,
   GeoCoords,
   OrderLog,
   PersonalSpot,
   RestoNote,
 } from '../types/field';
+import { calculateDailyNetProfit } from './fieldLogic';
 
 const KEYS = {
   orders: 'sf_field_orders_v1',
   personalSpots: 'sf_field_personal_spots_v1',
   finance: 'sf_field_finance_v1',
+  financeHistory: 'sf_field_finance_history_v1',
   restoNotes: 'sf_field_resto_notes_v1',
   modes: 'sf_field_modes_v1',
   theme: 'sf_field_theme_v1',
@@ -67,10 +70,38 @@ export function getInitialModes(): SavedModes {
   return loadFromStorage<SavedModes>('modes', { rainMode: false, homeMode: false });
 }
 
+export function getInitialFinanceHistory(): DailyFinanceHistoryEntry[] {
+  return loadFromStorage<DailyFinanceHistoryEntry[]>('financeHistory', []);
+}
+
+export function upsertFinanceHistoryEntry(
+  history: DailyFinanceHistoryEntry[],
+  finance: DailyFinance
+): DailyFinanceHistoryEntry[] {
+  const profit = calculateDailyNetProfit(finance);
+  const entry: DailyFinanceHistoryEntry = {
+    dateKey: finance.dateKey,
+    grossIncome: finance.grossIncome,
+    totalExpenses: profit.totalExpenses,
+    netProfit: profit.netProfit,
+    dailyTarget: finance.dailyTarget,
+  };
+  const filtered = history.filter((item) => item.dateKey !== finance.dateKey);
+  // Keep up to last 30 days sorted newest-first
+  return [entry, ...filtered]
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+    .slice(0, 30);
+}
+
 export function getInitialFinance(todayDateKey: string): DailyFinance {
   const saved = loadFromStorage<DailyFinance | null>('finance', null);
   if (!saved) return createDefaultFinance(todayDateKey);
   if (saved.dateKey !== todayDateKey) {
+    // Archive previous day's saved finance into history before rolling over
+    if (saved.grossIncome > 0 || saved.fuelCost > 0 || saved.foodCost > 0 || saved.parkingCost > 0) {
+      const prevHistory = getInitialFinanceHistory();
+      saveToStorage('financeHistory', upsertFinanceHistoryEntry(prevHistory, saved));
+    }
     // Keep user's preferred daily target and COD balance when rolling to a new day
     return {
       ...createDefaultFinance(todayDateKey),
@@ -101,7 +132,7 @@ export function saveDarkModePreference(isDark: boolean): void {
   }
 }
 
-export function getCurrentPositionPassive(): Promise<GeoCoords | null> {
+export function getCurrentPositionPassive(forceFresh = false): Promise<GeoCoords | null> {
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       resolve(null);
@@ -122,10 +153,51 @@ export function getCurrentPositionPassive(): Promise<GeoCoords | null> {
       {
         enableHighAccuracy: true,
         timeout: 4500,
-        maximumAge: 60000,
+        maximumAge: forceFresh ? 0 : 60000,
       }
     );
   });
+}
+
+export function watchPositionPassive(
+  onUpdate: (coords: GeoCoords) => void,
+  onUnavailable?: (reason: string) => void
+): () => void {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    onUnavailable?.('GPS browser tidak tersedia di perangkat ini.');
+    return () => {};
+  }
+
+  const watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      onUpdate({
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+        accuracy: Math.round(pos.coords.accuracy),
+        updatedAt: Date.now(),
+      });
+    },
+    (err) => {
+      if (err.code === 1) {
+        onUnavailable?.('Izin lokasi belum diaktifkan. Aktifkan GPS untuk mode ikuti posisi.');
+      } else {
+        onUnavailable?.('Sinyal GPS sedang mencari posisi akurat...');
+      }
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 8000,
+      maximumAge: 15000,
+    }
+  );
+
+  return () => {
+    try {
+      navigator.geolocation.clearWatch(watchId);
+    } catch {
+      // Ignore cleanup errors
+    }
+  };
 }
 
 export function triggerTimerAlert(): void {

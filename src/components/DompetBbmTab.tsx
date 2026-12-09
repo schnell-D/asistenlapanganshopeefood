@@ -9,15 +9,17 @@ import {
   Target,
   Wallet,
 } from 'lucide-react';
-import type { DailyFinance } from '../types/field';
+import type { DailyFinance, DailyFinanceHistoryEntry } from '../types/field';
 import {
   calculateDailyNetProfit,
   evaluateTripEfficiency,
   formatRupiah,
 } from '../utils/fieldLogic';
+import { WeeklyIncomeChartCard } from './WeeklyIncomeChartCard';
 
 interface DompetBbmTabProps {
   finance: DailyFinance;
+  financeHistory: DailyFinanceHistoryEntry[];
   onUpdateFinance: (patch: Partial<DailyFinance>) => void;
 }
 
@@ -34,6 +36,7 @@ function parseDecimalInput(raw: string): number {
 
 export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
   finance,
+  financeHistory,
   onUpdateFinance,
 }) => {
   // Trip Efficiency Calculator State
@@ -432,6 +435,15 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
           </dl>
         </div>
       </section>
+
+      {/* Bottom Full-Width: Tren Pendapatan 7 Hari Terakhir (D3.js) */}
+      <div className="lg:col-span-12">
+        <WeeklyIncomeChartCard
+          todayDateKey={finance.dateKey}
+          currentFinance={finance}
+          historyEntries={financeHistory}
+        />
+      </div>
     </div>
   );
 };

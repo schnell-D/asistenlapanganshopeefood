@@ -6,6 +6,7 @@ import {
   buildMapsDirectionsUrl,
   getWibClockContext,
 } from '../utils/fieldLogic';
+import { OrderHeatmapCard } from './OrderHeatmapCard';
 
 interface PolaRiwayatTabProps {
   orders: OrderLog[];
@@ -22,11 +23,11 @@ export const PolaRiwayatTab: React.FC<PolaRiwayatTabProps> = ({
   const allOrdersSorted = [...orders].sort((a, b) => b.timestamp - a.timestamp);
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-      {/* Left: Jam Tersibuk Akun Summary */}
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:items-start">
+      {/* 1. Jam Tersibuk Akun Summary (1st on mobile, Top-Left on desktop) */}
       <section
         aria-labelledby="pattern-summary-heading"
-        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:col-span-5"
+        className="order-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
       >
         <div className="flex items-center gap-2">
           <BarChart3 className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
@@ -57,7 +58,7 @@ export const PolaRiwayatTab: React.FC<PolaRiwayatTabProps> = ({
             </p>
             <p
               data-testid="peak-hour-range"
-              className="font-mono-num mt-1.5 text-sm font-bold text-[#EE4D2D] dark:text-[#FF7A59] sm:text-base"
+              className="font-mono-num mt-1.5 whitespace-nowrap text-[13px] font-bold text-[#EE4D2D] dark:text-[#FF7A59] sm:text-base"
             >
               {summary.peakHourRange}
             </p>
@@ -107,10 +108,15 @@ export const PolaRiwayatTab: React.FC<PolaRiwayatTabProps> = ({
         </div>
       </section>
 
-      {/* Right: Daftar Riwayat Order Masuk */}
+      {/* 2. D3.js Bogor Order Intensity Heatmap (2nd on mobile, Right Column spanning 2 rows on desktop) */}
+      <div className="order-2 lg:order-none lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2">
+        <OrderHeatmapCard orders={orders} todayDateKey={todayDateKey} />
+      </div>
+
+      {/* 3. Daftar Riwayat Order Masuk (3rd on mobile, Bottom-Left on desktop) */}
       <section
         aria-labelledby="order-history-heading"
-        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:col-span-7"
+        className="order-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-2"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">

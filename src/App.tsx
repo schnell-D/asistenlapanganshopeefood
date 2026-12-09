@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BOGOR_CIOMAS_SPOTS } from './data/bogorSpots';
 import type {
   DailyFinance,
+  DailyFinanceHistoryEntry,
   GeoCoords,
   OrderLog,
   PersonalSpot,
@@ -16,16 +17,23 @@ import {
   getWibClockContext,
 } from './utils/fieldLogic';
 import {
+  evaluateSpotHotspots,
+  getTwoHourSlotContext,
+} from './utils/radarHotspotLogic';
+import {
   createDefaultFinance,
   getCurrentPositionPassive,
   getInitialDarkMode,
   getInitialFinance,
+  getInitialFinanceHistory,
   getInitialModes,
   getInitialOrders,
   getInitialPersonalSpots,
   getInitialRestoNotes,
   saveDarkModePreference,
   saveToStorage,
+  upsertFinanceHistoryEntry,
+  watchPositionPassive,
 } from './utils/storage';
 import { TopCockpit } from './components/TopCockpit';
 import { BottomNav } from './components/BottomNav';
@@ -59,10 +67,19 @@ export default function App() {
   const [finance, setFinance] = useState<DailyFinance>(() =>
     getInitialFinance(getWibClockContext(new Date()).dateKey)
   );
+  const [financeHistory, setFinanceHistory] = useState<DailyFinanceHistoryEntry[]>(() =>
+    getInitialFinanceHistory()
+  );
 
   const [coords, setCoords] = useState<GeoCoords | null>(null);
+  const [isFollowingGps, setIsFollowingGps] = useState<boolean>(true);
+  const [gpsMessage, setGpsMessage] = useState<string | null>(null);
+  const [hotspotCheckAt, setHotspotCheckAt] = useState<Date>(() => new Date());
   const [isLogging, setIsLogging] = useState<ServiceType | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const twoHourSlot = useMemo(() => getTwoHourSlotContext(now), [now]);
+  const lastSlotKeyRef = useRef<string>(twoHourSlot.slotKey);
 
   // Real-time 1s WIB clock tick
   useEffect(() => {
@@ -71,6 +88,33 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Automatically trigger 2-hour hotspot refresh when WIB 2-hour slot advances
+  useEffect(() => {
+    if (twoHourSlot.slotKey !== lastSlotKeyRef.current) {
+      lastSlotKeyRef.current = twoHourSlot.slotKey;
+      setHotspotCheckAt(new Date());
+      setToast({
+        id: Date.now(),
+        text: `Titik ramai 2-jam diperbarui (${twoHourSlot.slotLabel})`,
+      });
+    }
+  }, [twoHourSlot.slotKey, twoHourSlot.slotLabel]);
+
+  // Passive realtime GPS watch while Follow GPS mode is active
+  useEffect(() => {
+    if (!isFollowingGps) return;
+    const stopWatch = watchPositionPassive(
+      (freshCoords) => {
+        setCoords(freshCoords);
+        setGpsMessage(null);
+      },
+      (reason) => {
+        setGpsMessage(reason);
+      }
+    );
+    return stopWatch;
+  }, [isFollowingGps]);
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -102,6 +146,11 @@ export default function App() {
 
   useEffect(() => {
     saveToStorage('finance', finance);
+    setFinanceHistory((prevHist) => {
+      const updated = upsertFinanceHistoryEntry(prevHist, finance);
+      saveToStorage('financeHistory', updated);
+      return updated;
+    });
   }, [finance]);
 
   const showToast = useCallback((text: string) => {
@@ -126,6 +175,54 @@ export default function App() {
       }),
     [clock.timePhase, clock.datePhase, rainMode, homeMode]
   );
+
+  const hotspotEvaluations = useMemo(
+    () =>
+      evaluateSpotHotspots({
+        spots: filteredSpots,
+        orders,
+        personalSpots,
+        driverCoords: coords,
+        now: hotspotCheckAt,
+        rainMode,
+        homeMode,
+        timePhase: clock.timePhase,
+        datePhase: clock.datePhase,
+      }),
+    [
+      clock.datePhase,
+      clock.timePhase,
+      coords,
+      filteredSpots,
+      homeMode,
+      hotspotCheckAt,
+      orders,
+      personalSpots,
+      rainMode,
+    ]
+  );
+
+  const handleToggleFollowGps = () => {
+    setIsFollowingGps((prev) => {
+      const next = !prev;
+      showToast(
+        next ? 'Ikuti GPS aktif: radar mengikuti posisi Anda' : 'Mode Ikuti GPS dijeda'
+      );
+      return next;
+    });
+  };
+
+  const handleRefreshGpsAndHotspots = async () => {
+    setHotspotCheckAt(new Date());
+    const freshCoords = await getCurrentPositionPassive(true);
+    if (freshCoords) {
+      setCoords(freshCoords);
+      setGpsMessage(null);
+      showToast(`Radar diperbarui (${twoHourSlot.slotLabel}) · GPS ±${freshCoords.accuracy ?? '-'} m`);
+    } else {
+      showToast(`Keakuratan titik ramai diperbarui (${twoHourSlot.slotLabel})`);
+    }
+  };
 
   const handleToggleRain = () => {
     setRainMode((prev) => {
@@ -268,12 +365,18 @@ export default function App() {
           >
             {activeTab === 'radar' && (
               <RadarSpotTab
-                spots={filteredSpots}
+                hotspots={hotspotEvaluations}
                 timePhase={clock.timePhase}
                 datePhase={clock.datePhase}
                 rainMode={rainMode}
                 homeMode={homeMode}
                 personalSpots={personalSpots}
+                driverCoords={coords}
+                isFollowingGps={isFollowingGps}
+                gpsMessage={gpsMessage}
+                twoHourSlot={twoHourSlot}
+                onToggleFollowGps={handleToggleFollowGps}
+                onRefreshGpsAndHotspots={handleRefreshGpsAndHotspots}
                 onAddPersonalSpot={handleAddPersonalSpot}
                 onDeletePersonalSpot={handleDeletePersonalSpot}
                 onNotify={showToast}
@@ -291,6 +394,7 @@ export default function App() {
             {activeTab === 'dompet' && (
               <DompetBbmTab
                 finance={finance}
+                financeHistory={financeHistory}
                 onUpdateFinance={handleUpdateFinance}
               />
             )}

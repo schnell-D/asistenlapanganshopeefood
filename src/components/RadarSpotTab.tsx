@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  ShieldCheck,
   SkipForward,
   Timer,
   Trash2,
@@ -18,44 +19,62 @@ import type {
   DatePhase,
   GeoCoords,
   PersonalSpot,
-  Spot,
+  SpotHotspotStatus,
   SpotTag,
   TimePhase,
+  TwoHourSlotInfo,
 } from '../types/field';
 import { buildMapsDirectionsUrl, getNextCorridorSpot } from '../utils/fieldLogic';
+import { formatDistanceLabel } from '../utils/radarHotspotLogic';
 import { getCurrentPositionPassive, triggerTimerAlert } from '../utils/storage';
+import { RadarSpotMapCard } from './RadarSpotMapCard';
 
 const SPOT_TAGS: SpotTag[] = ['Food Ramai', 'SPX Cepat', 'Parkir Aman', 'Berteduh'];
 
 interface RadarSpotTabProps {
-  spots: Spot[];
+  hotspots: SpotHotspotStatus[];
   timePhase: TimePhase;
   datePhase: DatePhase;
   rainMode: boolean;
   homeMode: boolean;
   personalSpots: PersonalSpot[];
+  driverCoords: GeoCoords | null;
+  isFollowingGps: boolean;
+  gpsMessage: string | null;
+  twoHourSlot: TwoHourSlotInfo;
+  onToggleFollowGps: () => void;
+  onRefreshGpsAndHotspots: () => void;
   onAddPersonalSpot: (spot: Omit<PersonalSpot, 'id' | 'createdAt'>) => void;
   onDeletePersonalSpot: (id: string) => void;
   onNotify: (message: string) => void;
 }
 
 export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
-  spots,
+  hotspots,
   timePhase,
   datePhase,
   rainMode,
   homeMode,
   personalSpots,
+  driverCoords,
+  isFollowingGps,
+  gpsMessage,
+  twoHourSlot,
+  onToggleFollowGps,
+  onRefreshGpsAndHotspots,
   onAddPersonalSpot,
   onDeletePersonalSpot,
   onNotify,
 }) => {
+  const spots = hotspots.map((h) => h.spot);
+
   // Smart Rotation Timer State
   const [durationMinutes, setDurationMinutes] = useState<15 | 20>(15);
   const [secondsLeft, setSecondsLeft] = useState<number>(15 * 60);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [isExpired, setIsExpired] = useState<boolean>(false);
   const [anchorSpotId, setAnchorSpotId] = useState<string | null>(spots[0]?.id ?? null);
+  const [hasManualSelection, setHasManualSelection] = useState<boolean>(false);
 
   // Personal Spot Form State
   const [spotName, setSpotName] = useState('');
@@ -64,12 +83,13 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
   const [formError, setFormError] = useState('');
   const [lastCoords, setLastCoords] = useState<GeoCoords | null>(null);
 
-  // Keep anchor spot valid if list filters change
+  // Auto-follow #1 ranked hotspot until user explicitly picks a spot
   useEffect(() => {
-    if (spots.length > 0 && (!anchorSpotId || !spots.some((s) => s.id === anchorSpotId))) {
+    if (spots.length === 0) return;
+    if (!hasManualSelection || !anchorSpotId || !spots.some((s) => s.id === anchorSpotId)) {
       setAnchorSpotId(spots[0].id);
     }
-  }, [spots, anchorSpotId]);
+  }, [spots, anchorSpotId, hasManualSelection]);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -127,7 +147,7 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
     setFormError('');
     setIsSavingGps(true);
 
-    const coords = await getCurrentPositionPassive();
+    const coords = (await getCurrentPositionPassive()) ?? driverCoords;
     setLastCoords(coords);
 
     onAddPersonalSpot({
@@ -161,16 +181,42 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
     if (homeMode) {
       return 'Mode Pulang aktif: urutan koridor berantai dari Pusat Bogor menuju Ciomas.';
     }
-    return `Rekomendasi aktif untuk fase ${timePhase} (${datePhase}).`;
+    return `Rekomendasi & keakuratan aktif untuk ${timePhase} · Slot ${twoHourSlot.slotLabel} (${datePhase}).`;
   })();
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:items-start">
-      {/* 1. Smart Rotation Timer Card (Top on mobile, Top-Left on desktop) */}
-      <section
-        aria-labelledby="timer-heading"
-        className="order-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
-      >
+    <div className="space-y-5">
+      {/* 0. Realtime GPS-Following Radar Spot Map + 2-Hour Accuracy Engine */}
+      <RadarSpotMapCard
+        hotspots={hotspots}
+        personalSpots={personalSpots}
+        driverCoords={driverCoords}
+        isFollowingGps={isFollowingGps}
+        gpsMessage={gpsMessage}
+        twoHourSlot={twoHourSlot}
+        selectedSpotId={anchorSpotId}
+        onSelectSpot={(id) => {
+          setHasManualSelection(true);
+          setAnchorSpotId(id);
+        }}
+        onToggleFollowGps={onToggleFollowGps}
+        onRefreshGpsAndHotspots={onRefreshGpsAndHotspots}
+        onUseSpotInTimer={(id) => {
+          const matched = hotspots.find((h) => h.spot.id === id);
+          setHasManualSelection(true);
+          setAnchorSpotId(id);
+          if (matched) {
+            onNotify(`Titik timer disetel ke ${matched.spot.name}`);
+          }
+        }}
+      />
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:items-start">
+        {/* 1. Smart Rotation Timer Card */}
+        <section
+          aria-labelledby="timer-heading"
+          className="order-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Timer className="h-5 w-5 shrink-0 text-[#EE4D2D]" aria-hidden="true" />
@@ -210,9 +256,7 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
               <div
                 data-testid="rotation-timer-display"
                 className={`font-mono-num text-4xl font-bold tracking-tight sm:text-5xl ${
-                  isExpired
-                    ? 'text-[#EE4D2D]'
-                    : 'text-slate-900 dark:text-zinc-50'
+                  isExpired ? 'text-[#EE4D2D]' : 'text-slate-900 dark:text-zinc-50'
                 }`}
               >
                 {mm}:{ss}
@@ -227,7 +271,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
             </div>
           </div>
 
-          {/* Progress Bar */}
           <div
             aria-hidden="true"
             className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800"
@@ -240,7 +283,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
             />
           </div>
 
-          {/* Timer Action Buttons */}
           <div className="mt-4 grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -283,7 +325,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
             </button>
           </div>
 
-          {/* Next Corridor Suggestion */}
           {nextSuggestedSpot && (
             <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-zinc-800/70">
               <div className="flex items-start justify-between gap-3">
@@ -316,7 +357,7 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
           )}
         </section>
 
-        {/* 3. Save Personal Gacor Spot Section (3rd on mobile, Bottom-Left on desktop) */}
+        {/* 3. Save Personal Gacor Spot Section */}
         <section
           aria-labelledby="save-spot-heading"
           className="order-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-2"
@@ -402,7 +443,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
             )}
           </form>
 
-          {/* Saved Personal Spots List */}
           <div className="mt-5 border-t border-slate-100 pt-4 dark:border-zinc-800">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
@@ -466,70 +506,83 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
             )}
           </div>
         </section>
-      {/* 2. Curated Bogor & Ciomas Spot Recommendations (2nd on mobile, Right column spanning 2 rows on desktop) */}
-      <section
-        aria-labelledby="spot-list-heading"
-        className="order-2 space-y-3 lg:order-none lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <div>
-            <h2
-              id="spot-list-heading"
-              className="text-base font-bold text-slate-900 dark:text-zinc-50 sm:text-lg"
-            >
-              Rekomendasi Spot Bogor &amp; Ciomas
-            </h2>
-            <p className="mt-0.5 text-xs font-medium text-slate-600 dark:text-zinc-400">
-              {modeSummary}
-            </p>
+
+        {/* 2. Curated Bogor & Ciomas Spot Recommendations (Enhanced with 2-Hour Accuracy & GPS Distance) */}
+        <section
+          aria-labelledby="spot-list-heading"
+          className="order-2 space-y-3 lg:order-none lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div>
+              <h2
+                id="spot-list-heading"
+                className="text-base font-bold text-slate-900 dark:text-zinc-50 sm:text-lg"
+              >
+                Rekomendasi Spot Bogor &amp; Ciomas
+              </h2>
+              <p className="mt-0.5 text-xs font-medium text-slate-600 dark:text-zinc-400">
+                {modeSummary}
+              </p>
+            </div>
+            <span className="font-mono-num text-xs font-bold text-[#EE4D2D] dark:text-[#FF7A59]">
+              {hotspots.length} Titik Aktif
+            </span>
           </div>
-          <span className="font-mono-num text-xs font-bold text-[#EE4D2D] dark:text-[#FF7A59]">
-            {spots.length} Titik Aktif
-          </span>
-        </div>
 
-        <AnimatePresence mode="popLayout">
-          <motion.div
-            key={`${rainMode}-${homeMode}-${timePhase}`}
-            initial={{ opacity: 0.4, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0.4, y: -4 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="space-y-3"
-            data-testid="recommended-spots-list"
-          >
-            {spots.map((spot, idx) => {
-              const isPeakNow = spot.activePhases.includes(timePhase);
-              const isAnchored = spot.id === anchorSpotId;
+          <AnimatePresence mode="popLayout">
+            <motion.div
+              key={`${rainMode}-${homeMode}-${timePhase}-${twoHourSlot.slotIndex}`}
+              initial={{ opacity: 0.4, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0.4, y: -4 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="space-y-3"
+              data-testid="recommended-spots-list"
+            >
+              {hotspots.map((item) => {
+                const { spot } = item;
+                const isAnchored = spot.id === anchorSpotId;
 
-              return (
-                <article
-                  key={spot.id}
-                  className={`rounded-2xl border p-4 shadow-xs transition-all duration-200 ${
-                    isAnchored
-                      ? 'border-[#EE4D2D]/60 bg-white dark:border-[#FF7A59]/50 dark:bg-zinc-900'
-                      : 'border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'
-                  }`}
-                >
+                return (
+                  <article
+                    key={spot.id}
+                    className={`rounded-2xl border p-4 shadow-xs transition-all duration-200 ${
+                      isAnchored
+                        ? 'border-[#EE4D2D]/60 bg-white dark:border-[#FF7A59]/50 dark:bg-zinc-900'
+                        : 'border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
                           {homeMode ? (
                             <span className="font-bold text-amber-700 dark:text-amber-400">
-                              Koridor {idx + 1}
+                              Koridor {item.rank}
                             </span>
                           ) : (
-                            <span>#{idx + 1}</span>
+                            <span>#{item.rank}</span>
                           )}
                           <span aria-hidden="true"> · </span>
                           <span>{spot.area}</span>
                           <span aria-hidden="true"> · </span>
                           <span>{spot.serviceFocus.join(' / ')}</span>
-                          {isPeakNow && (
+                          <span aria-hidden="true"> · </span>
+                          <span
+                            className={`font-semibold ${
+                              item.hotnessLevel === 'Sangat Ramai'
+                                ? 'text-[#EE4D2D] dark:text-[#FF7A59]'
+                                : item.hotnessLevel === 'Ramai'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-slate-600 dark:text-zinc-400'
+                            }`}
+                          >
+                            {item.hotnessLevel}
+                          </span>
+                          {item.distanceKm !== null && (
                             <>
                               <span aria-hidden="true"> · </span>
-                              <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                                Ramai Sekarang
+                              <span className="font-mono-num font-semibold text-sky-700 dark:text-sky-400">
+                                {formatDistanceLabel(item.distanceKm)}
                               </span>
                             </>
                           )}
@@ -540,22 +593,41 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                         </h3>
                       </div>
 
-                      {spot.rainSafe && (
+                      <div className="flex flex-col items-end gap-1 shrink-0">
                         <span
-                          title="Tersedia tempat berteduh"
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-400 shrink-0"
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                            item.accuracyTier === 'Tinggi'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                              : item.accuracyTier === 'Sedang'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                              : 'bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300'
+                          }`}
                         >
-                          <CloudRain className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Teduh</span>
+                          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                          <span className="font-mono-num">{item.accuracyPercent}% Akurat</span>
                         </span>
-                      )}
+
+                        {spot.rainSafe && (
+                          <span
+                            title="Tersedia tempat berteduh"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-400"
+                          >
+                            <CloudRain className="h-3 w-3" aria-hidden="true" />
+                            <span>Teduh</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-zinc-300">
                       {spot.description}
                     </p>
 
-                    <p className="mt-2 text-xs text-slate-500 dark:text-zinc-400">
+                    <p className="mt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      {item.reason}
+                    </p>
+
+                    <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
                       <strong className="font-semibold text-slate-700 dark:text-zinc-300">
                         Berteduh:
                       </strong>{' '}
@@ -576,8 +648,9 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          setHasManualSelection(true);
                           setAnchorSpotId(spot.id);
-                          onNotify(`Titik timer disetel ke ${spot.name}`);
+                          onNotify(`Titik radar & timer disetel ke ${spot.name}`);
                         }}
                         className={`inline-flex min-h-[44px] items-center justify-center rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
                           isAnchored
@@ -585,7 +658,7 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800'
                         }`}
                       >
-                        {isAnchored ? 'Titik Aktif Timer' : 'Pantau di Timer'}
+                        {isAnchored ? 'Dipantau di Radar' : 'Pantau di Radar'}
                       </button>
                     </div>
                   </article>
@@ -593,7 +666,8 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
               })}
             </motion.div>
           </AnimatePresence>
-      </section>
+        </section>
+      </div>
     </div>
   );
 };
