@@ -1,29 +1,40 @@
-import React, { useId, useMemo, useState } from 'react';
-import * as d3 from 'd3';
-import type { GeoPermissibleObjects } from 'd3';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AdvancedMarker,
+  APILoadingStatus,
+  ColorScheme,
+  InfoWindow,
+  Map as GoogleMap,
+  useApiLoadingStatus,
+  useMap,
+} from '@vis.gl/react-google-maps';
 import {
   Clock,
+  CloudRain,
   Crosshair,
+  Layers,
   LocateFixed,
+  MapPin,
+  Minus,
   Navigation,
+  Package,
+  Plus,
   Radar,
   RefreshCw,
+  Search,
   ShieldCheck,
+  Star,
   Timer,
+  UtensilsCrossed,
+  X,
 } from 'lucide-react';
-import {
-  BOGOR_CORRIDORS_GEOJSON,
-  BOGOR_PARK_GEOJSON,
-  BOGOR_RIVER_GEOJSON,
-  BOGOR_ZONES_GEOJSON,
-} from '../data/bogorGeo';
 import type {
   GeoCoords,
   PersonalSpot,
+  RealtimeHourContext,
   SpotHotspotStatus,
-  TwoHourSlotInfo,
 } from '../types/field';
-import { buildMapsDirectionsUrl } from '../utils/fieldLogic';
+import { buildMapsDirectionsUrl, getWibClockContext } from '../utils/fieldLogic';
 import {
   calculateHaversineKm,
   formatDistanceLabel,
@@ -35,8 +46,11 @@ interface RadarSpotMapCardProps {
   personalSpots: PersonalSpot[];
   driverCoords: GeoCoords | null;
   isFollowingGps: boolean;
+  isRefreshingGps?: boolean;
   gpsMessage: string | null;
-  twoHourSlot: TwoHourSlotInfo;
+  realtimeHour: RealtimeHourContext;
+  isDarkMode: boolean;
+  hasMapsApiKey: boolean;
   selectedSpotId: string | null;
   onSelectSpot: (spotId: string) => void;
   onToggleFollowGps: () => void;
@@ -44,9 +58,11 @@ interface RadarSpotMapCardProps {
   onUseSpotInTimer: (spotId: string) => void;
 }
 
-const SVG_WIDTH = 640;
-const SVG_HEIGHT = 380;
-const BOGOR_CENTER = { lat: -6.5955, lng: 106.7845 };
+type MapFilterCategory = 'all' | 'food' | 'spx' | 'shelter' | 'personal';
+type MapLayerMode = 'roadmap' | 'hybrid' | 'terrain';
+
+const BOGOR_CENTER = { lat: -6.5965, lng: 106.784 };
+const RADAR_MAP_ID = 'radar-spot-gmap';
 
 function shortSpotLabel(name: string): string {
   const cleaned = name
@@ -54,44 +70,253 @@ function shortSpotLabel(name: string): string {
     ?.replace(/^(Simpang|Pertigaan|Koridor|Ruko|Kuliner)\s+/i, '')
     .trim();
   const base = cleaned || name;
-  if (base.length <= 15) return base;
-  return `${base.slice(0, 14).trim()}…`;
+  if (base.length <= 16) return base;
+  return `${base.slice(0, 15).trim()}…`;
 }
 
-function getHotspotFill(level: SpotHotspotStatus['hotnessLevel']): string {
-  if (level === 'Sangat Ramai') return '#EE4D2D';
+function getHotspotPinColor(level: SpotHotspotStatus['hotnessLevel']): string {
+  if (level === 'Sangat Ramai') return '#EA4335';
   if (level === 'Ramai') return '#F59E0B';
-  return '#64748B';
+  return '#5F6368';
 }
 
-interface LabelBox {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
+const FILTER_CHIPS: Array<{
+  id: MapFilterCategory;
+  label: string;
+  Icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+}> = [
+  { id: 'all', label: 'Semua', Icon: Radar },
+  { id: 'food', label: 'Food Ramai', Icon: UtensilsCrossed },
+  { id: 'spx', label: 'SPX Cepat', Icon: Package },
+  { id: 'shelter', label: 'Berteduh', Icon: CloudRain },
+  { id: 'personal', label: 'Spot Pribadi', Icon: Star },
+];
+
+interface RadarOverlaysControllerProps {
+  focusCenter: { lat: number; lng: number };
+  ringAnchor: { lat: number; lng: number };
+  gpsAccuracyMeters: number | null;
+  zoomMode: 'focus' | 'full';
+  showTraffic: boolean;
+  showTransit: boolean;
+  cameraRequestTick: number;
 }
 
-function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
-  return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+const RadarOverlaysController: React.FC<RadarOverlaysControllerProps> = ({
+  focusCenter,
+  ringAnchor,
+  gpsAccuracyMeters,
+  zoomMode,
+  showTraffic,
+  showTransit,
+  cameraRequestTick,
+}) => {
+  const map = useMap(RADAR_MAP_ID);
+  const circlesRef = useRef<google.maps.Circle[]>([]);
+  const trafficLayerRef = useRef<google.maps.TrafficLayer | null>(null);
+  const transitLayerRef = useRef<google.maps.TransitLayer | null>(null);
+  const lastCameraSignatureRef = useRef<string>('');
+
+  // Render 1 km & 2 km radar range circles + GPS accuracy circle imperatively via refs
+  useEffect(() => {
+    if (!map || typeof google === 'undefined' || !google.maps) return;
+
+    circlesRef.current.forEach((circle) => circle.setMap(null));
+    circlesRef.current = [];
+
+    const ringOne = new google.maps.Circle({
+      map,
+      center: ringAnchor,
+      radius: 1000,
+      fillColor: '#1A73E8',
+      fillOpacity: 0.06,
+      strokeColor: '#1A73E8',
+      strokeOpacity: 0.35,
+      strokeWeight: 1.2,
+      clickable: false,
+    });
+
+    const ringTwo = new google.maps.Circle({
+      map,
+      center: ringAnchor,
+      radius: 2000,
+      fillOpacity: 0,
+      strokeColor: '#1A73E8',
+      strokeOpacity: 0.25,
+      strokeWeight: 1.1,
+      clickable: false,
+    });
+
+    const nextCircles = [ringOne, ringTwo];
+
+    if (gpsAccuracyMeters && gpsAccuracyMeters > 0) {
+      const accCircle = new google.maps.Circle({
+        map,
+        center: ringAnchor,
+        radius: Math.max(25, Math.min(250, gpsAccuracyMeters)),
+        fillColor: '#4285F4',
+        fillOpacity: 0.16,
+        strokeColor: '#1A73E8',
+        strokeOpacity: 0.4,
+        strokeWeight: 1,
+        clickable: false,
+      });
+      nextCircles.push(accCircle);
+    }
+
+    circlesRef.current = nextCircles;
+
+    return () => {
+      circlesRef.current.forEach((circle) => circle.setMap(null));
+      circlesRef.current = [];
+    };
+  }, [map, ringAnchor.lat, ringAnchor.lng, gpsAccuracyMeters]);
+
+  // Traffic layer toggle
+  useEffect(() => {
+    if (!map || typeof google === 'undefined' || !google.maps) return;
+    if (showTraffic) {
+      if (!trafficLayerRef.current) {
+        trafficLayerRef.current = new google.maps.TrafficLayer();
+      }
+      trafficLayerRef.current.setMap(map);
+    } else if (trafficLayerRef.current) {
+      trafficLayerRef.current.setMap(null);
+    }
+    return () => {
+      trafficLayerRef.current?.setMap(null);
+    };
+  }, [map, showTraffic]);
+
+  // Transit (KRL & Corridor) layer toggle — matches Google Maps Android red transit rail look
+  useEffect(() => {
+    if (!map || typeof google === 'undefined' || !google.maps) return;
+    if (showTransit) {
+      if (!transitLayerRef.current) {
+        transitLayerRef.current = new google.maps.TransitLayer();
+      }
+      transitLayerRef.current.setMap(map);
+    } else if (transitLayerRef.current) {
+      transitLayerRef.current.setMap(null);
+    }
+    return () => {
+      transitLayerRef.current?.setMap(null);
+    };
+  }, [map, showTransit]);
+
+  // Smooth pan & zoom when focus target, zoom mode, or explicit GPS recenter changes
+  useEffect(() => {
+    if (!map) return;
+    const signature = `${focusCenter.lat.toFixed(5)},${focusCenter.lng.toFixed(5)}:${zoomMode}:${cameraRequestTick}`;
+    if (lastCameraSignatureRef.current === signature) return;
+    lastCameraSignatureRef.current = signature;
+
+    map.panTo(focusCenter);
+    map.setZoom(zoomMode === 'focus' ? 14 : 13);
+  }, [map, focusCenter.lat, focusCenter.lng, zoomMode, cameraRequestTick]);
+
+  return null;
+};
+
+interface HotspotAdvancedMarkerProps {
+  item: SpotHotspotStatus;
+  isSelected: boolean;
+  onSelect: (spotId: string, markerEl: google.maps.marker.AdvancedMarkerElement | null) => void;
 }
+
+const HotspotAdvancedMarker: React.FC<HotspotAdvancedMarkerProps> = ({
+  item,
+  isSelected,
+  onSelect,
+}) => {
+  const [markerInstance, setMarkerInstance] =
+    useState<google.maps.marker.AdvancedMarkerElement | null>(null);
+
+  const refCallback = useCallback(
+    (m: google.maps.marker.AdvancedMarkerElement | null) => {
+      setMarkerInstance(m);
+    },
+    []
+  );
+
+  const pinColor = getHotspotPinColor(item.hotnessLevel);
+  const isTop3 = item.rank <= 3;
+
+  return (
+    <AdvancedMarker
+      ref={refCallback}
+      position={{ lat: item.spot.lat, lng: item.spot.lng }}
+      zIndex={isSelected ? 40 : isTop3 ? 25 - item.rank : 10}
+      title={`#${item.rank} ${item.spot.name} (${item.accuracyPercent}%)`}
+      onClick={() => onSelect(item.spot.id, markerInstance)}
+    >
+      <div className="group flex flex-col items-center">
+        {(isTop3 || isSelected) && (
+          <div
+            className={`mb-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-sm transition-transform ${
+              isSelected
+                ? 'border-[#EE4D2D] bg-[#EE4D2D] text-white scale-105'
+                : 'border-slate-200/90 bg-white/95 text-slate-900 dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-50'
+            }`}
+          >
+            #{item.rank} {shortSpotLabel(item.spot.name)} · {item.accuracyPercent}%
+          </div>
+        )}
+
+        <div
+          className={`flex items-center justify-center rounded-full border-2 border-white font-mono-num text-[11px] font-extrabold text-white shadow-md transition-transform ${
+            isSelected
+              ? 'h-8 w-8 scale-110 ring-4 ring-[#EE4D2D]/25'
+              : isTop3
+              ? 'h-7 w-7 group-hover:scale-105'
+              : 'h-6 w-6 text-[10px] opacity-90 group-hover:scale-105'
+          }`}
+          style={{ backgroundColor: pinColor }}
+        >
+          {item.rank}
+        </div>
+      </div>
+    </AdvancedMarker>
+  );
+};
 
 export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
   hotspots,
   personalSpots,
   driverCoords,
   isFollowingGps,
+  isRefreshingGps = false,
   gpsMessage,
-  twoHourSlot,
+  realtimeHour,
+  isDarkMode,
+  hasMapsApiKey,
   selectedSpotId,
   onSelectSpot,
   onToggleFollowGps,
   onRefreshGpsAndHotspots,
   onUseSpotInTimer,
 }) => {
-  const clipId = useId();
+  const apiStatus = useApiLoadingStatus();
+  const mapInstance = useMap(RADAR_MAP_ID);
+
   const [zoomMode, setZoomMode] = useState<'focus' | 'full'>('focus');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<MapFilterCategory>('all');
+  const [mapTypeId, setMapTypeId] = useState<MapLayerMode>('roadmap');
+  const [showTraffic, setShowTraffic] = useState<boolean>(true);
+  const [showTransit, setShowTransit] = useState<boolean>(true);
+  const [layersOpen, setLayersOpen] = useState<boolean>(false);
+  const [cameraRequestTick, setCameraRequestTick] = useState<number>(0);
+  const [infoAnchor, setInfoAnchor] =
+    useState<google.maps.marker.AdvancedMarkerElement | null>(null);
+  const [showInfoWindow, setShowInfoWindow] = useState<boolean>(false);
 
   const gpsQuality = useMemo(() => getGpsSignalQuality(driverCoords), [driverCoords]);
+
+  const gpsUpdatedLabel = useMemo(() => {
+    if (!driverCoords?.updatedAt) return null;
+    return getWibClockContext(new Date(driverCoords.updatedAt)).timeString;
+  }, [driverCoords?.updatedAt]);
 
   const driverDistFromBogorKm = useMemo(() => {
     if (!driverCoords) return null;
@@ -105,8 +330,42 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
 
   const isDriverNearBogor = driverDistFromBogorKm !== null && driverDistFromBogorKm <= 25;
 
+  const filteredHotspots = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return hotspots.filter((item) => {
+      if (activeFilter === 'food' && !item.spot.serviceFocus.includes('Food')) return false;
+      if (activeFilter === 'spx' && !item.spot.serviceFocus.includes('SPX')) return false;
+      if (activeFilter === 'shelter' && !item.spot.rainSafe) return false;
+      if (activeFilter === 'personal') return false;
+
+      if (!q) return true;
+      return (
+        item.spot.name.toLowerCase().includes(q) ||
+        item.spot.area.toLowerCase().includes(q) ||
+        item.spot.description.toLowerCase().includes(q)
+      );
+    });
+  }, [hotspots, activeFilter, searchQuery]);
+
+  const filteredPersonalSpots = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return personalSpots.filter((ps) => {
+      if (ps.lat === null || ps.lng === null) return false;
+      if (activeFilter !== 'all' && activeFilter !== 'personal') return false;
+      if (!q) return true;
+      return (
+        ps.name.toLowerCase().includes(q) ||
+        ps.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  }, [personalSpots, activeFilter, searchQuery]);
+
   const selectedHotspot =
-    hotspots.find((h) => h.spot.id === selectedSpotId) ?? hotspots[0] ?? null;
+    filteredHotspots.find((h) => h.spot.id === selectedSpotId) ??
+    hotspots.find((h) => h.spot.id === selectedSpotId) ??
+    filteredHotspots[0] ??
+    hotspots[0] ??
+    null;
 
   const avgTopAccuracy = useMemo(() => {
     const top = hotspots.slice(0, 3);
@@ -116,322 +375,115 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
   }, [hotspots]);
 
   const focusCenter = useMemo(() => {
+    if (searchQuery.trim() && filteredHotspots[0]) {
+      return { lat: filteredHotspots[0].spot.lat, lng: filteredHotspots[0].spot.lng };
+    }
     if (isFollowingGps && driverCoords && isDriverNearBogor) {
-      return { lat: driverCoords.lat, lng: driverCoords.lng, fromGps: true };
+      return { lat: driverCoords.lat, lng: driverCoords.lng };
     }
     if (selectedHotspot) {
       return {
         lat: selectedHotspot.spot.lat,
         lng: selectedHotspot.spot.lng,
-        fromGps: false,
       };
     }
-    return { ...BOGOR_CENTER, fromGps: false };
-  }, [driverCoords, isDriverNearBogor, isFollowingGps, selectedHotspot]);
+    return BOGOR_CENTER;
+  }, [driverCoords, filteredHotspots, isDriverNearBogor, isFollowingGps, searchQuery, selectedHotspot]);
 
-  // Dynamic D3 GeoMercator projection supporting Focus (~2.3x GPS zoom) and Full Bogor-Ciomas view
-  const {
-    zonePaths,
-    parkPaths,
-    riverPaths,
-    corridorPaths,
-    zoneLabels,
-    radarRings,
-    driverPixel,
-    hotspotMarkers,
-    personalMarkers,
-    labelPlacements,
-  } = useMemo(() => {
-    const fullProj = d3
-      .geoMercator()
-      .fitExtent(
-        [
-          [20, 20],
-          [SVG_WIDTH - 20, SVG_HEIGHT - 20],
-        ],
-        BOGOR_ZONES_GEOJSON as unknown as GeoPermissibleObjects
-      );
-
-    const proj =
-      zoomMode === 'focus'
-        ? d3
-            .geoMercator()
-            .center([focusCenter.lng, focusCenter.lat])
-            .scale(fullProj.scale() * 2.25)
-            .translate([SVG_WIDTH / 2, SVG_HEIGHT / 2])
-        : fullProj;
-
-    const gen = d3.geoPath(proj);
-
-    const smoothLine = d3
-      .line<[number, number]>()
-      .x((c) => (proj(c) ?? [0, 0])[0])
-      .y((c) => (proj(c) ?? [0, 0])[1])
-      .curve(d3.curveCatmullRom.alpha(0.5));
-
-    const zPaths = BOGOR_ZONES_GEOJSON.features.map((f) => ({
-      id: f.properties.id,
-      name: f.properties.name,
-      d: gen(f as unknown as GeoPermissibleObjects) ?? '',
-    }));
-
-    const pPaths = BOGOR_PARK_GEOJSON.features.map((f) => ({
-      id: f.properties.id,
-      d: gen(f as unknown as GeoPermissibleObjects) ?? '',
-    }));
-
-    const rPaths = BOGOR_RIVER_GEOJSON.features.map((f) => ({
-      id: f.properties.id,
-      d: smoothLine(f.geometry.coordinates as [number, number][]) ?? '',
-    }));
-
-    const cPaths = BOGOR_CORRIDORS_GEOJSON.features.map((f) => ({
-      id: f.properties.id,
-      d: smoothLine(f.geometry.coordinates as [number, number][]) ?? '',
-    }));
-
-    // Radar rings (1 km & 2 km) centered on live driver GPS when inside Bogor
-    const ringAnchor =
-      driverCoords && isDriverNearBogor
-        ? { lat: driverCoords.lat, lng: driverCoords.lng }
-        : { lat: focusCenter.lat, lng: focusCenter.lng };
-    const ringOriginPx = proj([ringAnchor.lng, ringAnchor.lat]) ?? [
-      SVG_WIDTH / 2,
-      SVG_HEIGHT / 2,
-    ];
-    // 1 km east at ~-6.6° latitude ≈ 0.00904 deg
-    const oneKmPxEdge = proj([ringAnchor.lng + 0.00904, ringAnchor.lat]) ?? [
-      ringOriginPx[0] + 80,
-      ringOriginPx[1],
-    ];
-    const pxPerKm = Math.max(28, Math.abs(oneKmPxEdge[0] - ringOriginPx[0]));
-
-    const rings = [
-      { km: 1, cx: ringOriginPx[0], cy: ringOriginPx[1], r: pxPerKm },
-      { km: 2, cx: ringOriginPx[0], cy: ringOriginPx[1], r: pxPerKm * 2 },
-    ];
-
-    const drvPx =
-      driverCoords && isDriverNearBogor ? proj([driverCoords.lng, driverCoords.lat]) : null;
-    const drvAccuracyR =
-      driverCoords?.accuracy && drvPx
-        ? Math.max(12, Math.min(44, (driverCoords.accuracy / 1000) * pxPerKm))
-        : 18;
-
-    // Order markers so rank #1 draws last (on top)
-    const markers = [...hotspots]
-      .reverse()
-      .map((item) => {
-        const pt = proj([item.spot.lng, item.spot.lat]);
-        if (!pt) return null;
-        return {
-          ...item,
-          x: pt[0],
-          y: pt[1],
-        };
-      })
-      .filter((m): m is SpotHotspotStatus & { x: number; y: number } => m !== null);
-
-    // Collision-free label placement for Top 3 + selected spot
-    const placedBoxes: LabelBox[] = [];
-    if (drvPx) {
-      placedBoxes.push({
-        x1: drvPx[0] - 24,
-        y1: drvPx[1] - 12,
-        x2: drvPx[0] + 24,
-        y2: drvPx[1] + 24,
-      });
+  const ringAnchor = useMemo(() => {
+    if (driverCoords && isDriverNearBogor) {
+      return { lat: driverCoords.lat, lng: driverCoords.lng };
     }
-    // Keep all visible marker circles protected from label overlap
-    for (const m of markers) {
-      if (m.rank <= 5 || m.spot.id === selectedHotspot?.spot.id) {
-        const mr = m.spot.id === selectedHotspot?.spot.id ? 15 : 13;
-        placedBoxes.push({
-          x1: m.x - mr,
-          y1: m.y - mr,
-          x2: m.x + mr,
-          y2: m.y + mr,
-        });
-      }
+    return focusCenter;
+  }, [driverCoords, focusCenter, isDriverNearBogor]);
+
+  const handleSelectMarker = useCallback(
+    (spotId: string, markerEl: google.maps.marker.AdvancedMarkerElement | null) => {
+      onSelectSpot(spotId);
+      setInfoAnchor(markerEl);
+      setShowInfoWindow(Boolean(markerEl));
+    },
+    [onSelectSpot]
+  );
+
+  const handleZoomStep = (delta: number) => {
+    if (mapInstance) {
+      const current = mapInstance.getZoom() ?? 14;
+      mapInstance.setZoom(Math.max(10, Math.min(18, current + delta)));
+      return;
     }
+    setZoomMode(delta > 0 ? 'focus' : 'full');
+  };
 
-    const placements = new Map<
-      string,
-      { dx: number; dy: number; anchor: 'middle' | 'start' | 'end' }
-    >();
+  const handleRecenterGps = () => {
+    onRefreshGpsAndHotspots();
+    setCameraRequestTick((t) => t + 1);
+  };
 
-    const priorityForLabels = hotspots.filter(
-      (h, idx) => idx < 3 || h.spot.id === selectedHotspot?.spot.id
-    );
-
-    for (const item of priorityForLabels) {
-      const m = markers.find((mk) => mk.spot.id === item.spot.id);
-      if (!m) continue;
-      if (m.x < 10 || m.x > SVG_WIDTH - 10 || m.y < 10 || m.y > SVG_HEIGHT - 10) continue;
-
-      const labelText = `#${item.rank} ${shortSpotLabel(item.spot.name)} · ${item.accuracyPercent}%`;
-      const estW = Math.max(108, labelText.length * 6.8);
-      const r = item.spot.id === selectedHotspot?.spot.id ? 13 : 11;
-
-      const candidates: Array<{
-        dx: number;
-        dy: number;
-        anchor: 'middle' | 'start' | 'end';
-        box: LabelBox;
-      }> = [
-        {
-          dx: 0,
-          dy: -(r + 8),
-          anchor: 'middle',
-          box: { x1: m.x - estW / 2, y1: m.y - r - 21, x2: m.x + estW / 2, y2: m.y - r - 5 },
-        },
-        {
-          dx: 0,
-          dy: r + 15,
-          anchor: 'middle',
-          box: { x1: m.x - estW / 2, y1: m.y + r + 3, x2: m.x + estW / 2, y2: m.y + r + 19 },
-        },
-        {
-          dx: r + 8,
-          dy: 4,
-          anchor: 'start',
-          box: { x1: m.x + r + 6, y1: m.y - 8, x2: m.x + r + 8 + estW, y2: m.y + 8 },
-        },
-        {
-          dx: -(r + 8),
-          dy: 4,
-          anchor: 'end',
-          box: { x1: m.x - r - 8 - estW, y1: m.y - 8, x2: m.x - r - 6, y2: m.y + 8 },
-        },
-      ];
-
-      let chosen = candidates[0];
-      for (const cand of candidates) {
-        const inBounds =
-          cand.box.x1 >= 6 &&
-          cand.box.x2 <= SVG_WIDTH - 6 &&
-          cand.box.y1 >= 8 &&
-          cand.box.y2 <= SVG_HEIGHT - 6;
-        const collides = placedBoxes.some((b) => boxesOverlap(cand.box, b));
-        if (inBounds && !collides) {
-          chosen = cand;
-          break;
-        }
-      }
-
-      placedBoxes.push(chosen.box);
-      placements.set(item.spot.id, {
-        dx: chosen.dx,
-        dy: chosen.dy,
-        anchor: chosen.anchor,
-      });
-    }
-
-    const pMarkers = personalSpots
-      .filter((ps) => ps.lat !== null && ps.lng !== null)
-      .map((ps) => {
-        const pt = proj([ps.lng as number, ps.lat as number]);
-        if (!pt) return null;
-        return { spot: ps, x: pt[0], y: pt[1] };
-      })
-      .filter((m): m is { spot: PersonalSpot; x: number; y: number } => m !== null);
-
-    const zLabels = BOGOR_ZONES_GEOJSON.features
-      .map((f) => {
-        const pt = proj([f.properties.labelLng, f.properties.labelLat]) ?? [-100, -100];
-        const w = f.properties.name.length * 6.2;
-        const box: LabelBox = { x1: pt[0] - w / 2, y1: pt[1] - 9, x2: pt[0] + w / 2, y2: pt[1] + 5 };
-        const collidesWithHotspotLabel = placedBoxes.some((b) => boxesOverlap(box, b));
-        return {
-          id: f.properties.id,
-          name: f.properties.name,
-          x: pt[0],
-          y: pt[1],
-          hidden: collidesWithHotspotLabel,
-        };
-      })
-      .filter((lbl) => !lbl.hidden);
-
-    return {
-      zonePaths: zPaths,
-      parkPaths: pPaths,
-      riverPaths: rPaths,
-      corridorPaths: cPaths,
-      zoneLabels: zLabels,
-      radarRings: rings,
-      driverPixel: drvPx ? { x: drvPx[0], y: drvPx[1], accR: drvAccuracyR } : null,
-      hotspotMarkers: markers,
-      personalMarkers: pMarkers,
-      labelPlacements: placements,
-    };
-  }, [
-    driverCoords,
-    focusCenter.lat,
-    focusCenter.lng,
-    hotspots,
-    isDriverNearBogor,
-    personalSpots,
-    selectedHotspot?.spot.id,
-    zoomMode,
-  ]);
+  const isMapError =
+    !hasMapsApiKey ||
+    apiStatus === APILoadingStatus.AUTH_FAILURE ||
+    apiStatus === APILoadingStatus.FAILED;
 
   return (
     <section
       aria-labelledby="radar-map-heading"
       className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-zinc-800 dark:bg-zinc-900 sm:p-5"
     >
-      {/* 1. Header + 2-Hour Auto Update Status */}
+      {/* 1. Header + Realtime Hour & Instant Manual GPS Update */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <Radar className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+            <Radar className="h-5 w-5 text-[#1A73E8] dark:text-[#60A5FA]" aria-hidden="true" />
             <h2
               id="radar-map-heading"
               className="text-base font-bold text-slate-900 dark:text-zinc-50 sm:text-lg"
             >
-              Radar Spot Map (Live)
+              Peta Radar Titik Ramai
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-600 dark:text-zinc-400">
-            Titik ramai mengikuti GPS secara pasif · pembaruan akurasi otomatis tiap 2 jam.
+            Rekomendasi aktif realtime mengikuti jam sekarang · update GPS manual kapan saja.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div
-            data-testid="two-hour-slot-badge"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+            data-testid="realtime-hour-badge"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
           >
-            <Clock className="h-3.5 w-3.5 shrink-0 text-[#EE4D2D]" aria-hidden="true" />
-            <span>Slot {twoHourSlot.slotLabel}</span>
-            <span className="text-amber-500 dark:text-amber-600" aria-hidden="true">
+            <Clock className="h-3.5 w-3.5 shrink-0 text-[#1A73E8] dark:text-sky-400" aria-hidden="true" />
+            <span className="font-mono-num">Aktif {realtimeHour.currentHourLabel}</span>
+            <span className="text-emerald-400 dark:text-emerald-700" aria-hidden="true">
               ·
             </span>
-            <span className="font-mono-num" title="Hitung mundur update 2 jam berikutnya">
-              Update {twoHourSlot.countdownLabel}
-            </span>
+            <span>{realtimeHour.periodLabel}</span>
           </div>
 
           <button
             type="button"
             data-testid="refresh-radar-btn"
-            onClick={onRefreshGpsAndHotspots}
-            aria-label="Perbarui GPS dan hitung ulang keakuratan titik ramai"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 active:scale-[0.97] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            onClick={handleRecenterGps}
+            disabled={isRefreshingGps}
+            aria-label="Update GPS sekarang dan segarkan titik ramai jam ini"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#1A73E8] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#1557B0] active:scale-[0.97] disabled:opacity-70"
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Perbarui</span>
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isRefreshingGps ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{isRefreshingGps ? 'Memperbarui...' : 'Update GPS'}</span>
           </button>
         </div>
       </div>
 
-      {/* 2. GPS Follow Toggle & View Zoom Controls */}
+      {/* 2. GPS Signal Bar & Scale Mode */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 dark:bg-zinc-950/70">
         <div className="flex min-w-0 items-center gap-2">
           <span
             aria-hidden="true"
             className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-              driverCoords ? 'bg-sky-500 animate-pulse' : 'bg-slate-400'
+              driverCoords ? 'bg-[#1A73E8] animate-pulse' : 'bg-slate-400'
             }`}
           />
           <div className="min-w-0">
@@ -443,6 +495,7 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
               {driverCoords && !isDriverNearBogor && driverDistFromBogorKm !== null
                 ? ` · ${Math.round(driverDistFromBogorKm)} km dari Bogor`
                 : ''}
+              {gpsUpdatedLabel ? ` · Update ${gpsUpdatedLabel} WIB` : ''}
             </p>
             {gpsMessage && !driverCoords && (
               <p className="truncate text-[11px] text-slate-500 dark:text-zinc-400">
@@ -460,7 +513,7 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
             aria-pressed={isFollowingGps}
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap ${
               isFollowingGps
-                ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
+                ? 'border-[#1A73E8] bg-[#1A73E8] text-white'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
             }`}
           >
@@ -476,7 +529,10 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
             <button
               type="button"
               data-testid="radar-zoom-focus"
-              onClick={() => setZoomMode('focus')}
+              onClick={() => {
+                setZoomMode('focus');
+                setCameraRequestTick((t) => t + 1);
+              }}
               aria-pressed={zoomMode === 'focus'}
               className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap ${
                 zoomMode === 'focus'
@@ -489,7 +545,10 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
             <button
               type="button"
               data-testid="radar-zoom-full"
-              onClick={() => setZoomMode('full')}
+              onClick={() => {
+                setZoomMode('full');
+                setCameraRequestTick((t) => t + 1);
+              }}
               aria-pressed={zoomMode === 'full'}
               className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap ${
                 zoomMode === 'full'
@@ -503,311 +562,357 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
         </div>
       </div>
 
-      {/* 3. High-Readability Interactive D3 Radar Spot Map */}
-      <div className="relative mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-zinc-800 dark:bg-zinc-950">
-        <svg
-          data-testid="radar-spot-map-svg"
-          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-          role="img"
-          aria-label="Peta radar spot ramai Bogor dan Ciomas realtime mengikuti GPS"
-          className="block h-auto w-full select-none"
-        >
-          <defs>
-            <clipPath id={clipId}>
-              <rect x={0} y={0} width={SVG_WIDTH} height={SVG_HEIGHT} rx={8} />
-            </clipPath>
-            <radialGradient id="radar-sweep-glow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#0284C7" stopOpacity="0.16" />
-              <stop offset="70%" stopColor="#0284C7" stopOpacity="0.05" />
-              <stop offset="100%" stopColor="#0284C7" stopOpacity="0" />
-            </radialGradient>
-          </defs>
+      {/* 3. Real Google Maps Container with Android-Style Floating Controls */}
+      <div
+        data-testid="radar-google-map-container"
+        className="relative mt-3 h-[390px] w-full overflow-hidden rounded-2xl border border-slate-300/90 bg-[#E8EAED] shadow-inner dark:border-zinc-800 dark:bg-[#1E2631] sm:h-[440px]"
+      >
+        {/* Top Floating Google Maps Android Search Pill & Category Filter Chips */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col gap-2 p-2.5 sm:p-3">
+          {/* Search Bar */}
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1.5 shadow-md backdrop-blur-xs dark:border-zinc-700/80 dark:bg-zinc-900/95">
+            <MapPin className="h-4 w-4 shrink-0 text-[#EA4335]" aria-hidden="true" />
+            <label htmlFor="radar-map-search-input" className="sr-only">
+              Cari spot ramai atau area di Bogor dan Ciomas
+            </label>
+            <input
+              id="radar-map-search-input"
+              data-testid="radar-map-search-input"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari titik ramai / area Bogor..."
+              className="min-w-0 flex-1 bg-transparent text-xs font-medium text-slate-900 placeholder:text-slate-500 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-400 sm:text-sm"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian peta"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : (
+              <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+            )}
+          </div>
 
-          <g clipPath={`url(#${clipId})`}>
-            {/* Map Background */}
-            <rect
-              x={0}
-              y={0}
-              width={SVG_WIDTH}
-              height={SVG_HEIGHT}
-              className="fill-slate-100/80 dark:fill-zinc-950"
+          {/* Horizontal Scrollable Google Maps Filter Pills */}
+          <div
+            role="group"
+            aria-label="Filter kategori titik pada peta"
+            className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"
+          >
+            {FILTER_CHIPS.map(({ id, label, Icon }) => {
+              const active = activeFilter === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setActiveFilter(id);
+                    setShowInfoWindow(false);
+                  }}
+                  aria-pressed={active}
+                  className={`inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold shadow-sm transition whitespace-nowrap ${
+                    active
+                      ? 'border-[#1A73E8] bg-[#D3E3FD] text-[#041E49] dark:border-sky-400 dark:bg-sky-950 dark:text-sky-100'
+                      : 'border-slate-200/90 bg-white/95 text-slate-800 hover:bg-slate-50 dark:border-zinc-700/80 dark:bg-zinc-900/95 dark:text-zinc-200'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden={true} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Floating Top-Right Layers Button & Popover (below search + chips) */}
+        <div className="absolute right-2.5 top-[92px] z-10 flex flex-col items-end gap-2 sm:right-3 sm:top-[96px]">
+          <button
+            type="button"
+            data-testid="radar-map-layers-btn"
+            onClick={() => setLayersOpen((v) => !v)}
+            aria-expanded={layersOpen}
+            aria-label="Ubah tampilan lapisan peta Google Maps"
+            title="Lapisan Peta"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/90 bg-[#D3E3FD] text-[#041E49] shadow-md transition hover:bg-[#C2D7FC] active:scale-95 dark:border-sky-800 dark:bg-[#1E3A5F] dark:text-sky-100"
+          >
+            <Layers className="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
+
+          {layersOpen && (
+            <div className="w-52 rounded-2xl border border-slate-200 bg-white/98 p-3 shadow-xl backdrop-blur-xs dark:border-zinc-700 dark:bg-zinc-900/98">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+                Jenis Peta
+              </p>
+              <div className="mt-1.5 grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'roadmap', label: 'Standar' },
+                    { id: 'hybrid', label: 'Satelit' },
+                    { id: 'terrain', label: 'Medan' },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setMapTypeId(mode.id)}
+                    aria-pressed={mapTypeId === mode.id}
+                    className={`min-h-[30px] rounded-lg px-1.5 py-1 text-[11px] font-semibold transition ${
+                      mapTypeId === mode.id
+                        ? 'bg-[#1A73E8] text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-2.5 border-t border-slate-100 pt-2 dark:border-zinc-800">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+                  Lapisan Aktif
+                </p>
+                <div className="mt-1.5 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowTraffic((v) => !v)}
+                    aria-pressed={showTraffic}
+                    className={`flex min-h-[30px] items-center justify-between rounded-lg px-2 py-1 text-xs font-semibold transition ${
+                      showTraffic
+                        ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                        : 'bg-slate-50 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400'
+                    }`}
+                  >
+                    <span>Lalu Lintas</span>
+                    <span>{showTraffic ? 'Aktif' : 'Mati'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowTransit((v) => !v)}
+                    aria-pressed={showTransit}
+                    className={`flex min-h-[30px] items-center justify-between rounded-lg px-2 py-1 text-xs font-semibold transition ${
+                      showTransit
+                        ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                        : 'bg-slate-50 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400'
+                    }`}
+                  >
+                    <span>Jalur KRL &amp; Transit</span>
+                    <span>{showTransit ? 'Aktif' : 'Mati'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Floating Bottom-Right Google Maps GPS Target + Zoom + Teal Directions Stack */}
+        <div className="absolute bottom-6 right-2.5 z-10 flex flex-col items-end gap-2 sm:right-3">
+          <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-md dark:border-zinc-700 dark:bg-zinc-900/95">
+            <button
+              type="button"
+              onClick={() => handleZoomStep(1)}
+              aria-label="Perbesar peta Google Maps"
+              className="flex h-8 w-9 items-center justify-center border-b border-slate-200 text-slate-700 transition hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleZoomStep(-1)}
+              aria-label="Perkecil peta Google Maps"
+              className="flex h-8 w-9 items-center justify-center text-slate-700 transition hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <Minus className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRecenterGps}
+            aria-label="Pusatkan ke GPS saya dan perbarui posisi"
+            title="Pusatkan ke GPS Saya"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-[#1A73E8] shadow-lg transition hover:bg-slate-50 active:scale-95 dark:border-zinc-700 dark:bg-zinc-900 dark:text-[#60A5FA]"
+          >
+            <Crosshair
+              className={`h-5 w-5 ${isRefreshingGps ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+
+          {selectedHotspot && (
+            <a
+              href={buildMapsDirectionsUrl(
+                selectedHotspot.spot.lat,
+                selectedHotspot.spot.lng,
+                selectedHotspot.spot.name
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Buka rute navigasi ke ${selectedHotspot.spot.name}`}
+              title={`Rute ke ${selectedHotspot.spot.name}`}
+              className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#006A72] text-white shadow-lg transition hover:bg-[#00575E] active:scale-95"
+            >
+              <Navigation className="h-5 w-5" aria-hidden="true" />
+            </a>
+          )}
+        </div>
+
+        {/* Google Maps Canvas or Fallback State */}
+        {isMapError ? (
+          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+            <MapPin className="h-8 w-8 text-[#EA4335]" aria-hidden="true" />
+            <p className="mt-2 text-sm font-bold text-slate-800 dark:text-zinc-100">
+              Peta Google Maps tidak dapat dimuat
+            </p>
+            <p className="mt-1 max-w-sm text-xs text-slate-600 dark:text-zinc-400">
+              {!hasMapsApiKey
+                ? 'Kunci Google Maps belum aktif di environment aplikasi.'
+                : 'Gagal terhubung ke layanan Google Maps Platform. Pastikan koneksi internet aktif atau kuota kunci mencukupi.'}
+            </p>
+          </div>
+        ) : (
+          <GoogleMap
+            id={RADAR_MAP_ID}
+            mapId="DEMO_MAP_ID"
+            defaultCenter={BOGOR_CENTER}
+            defaultZoom={14}
+            mapTypeId={mapTypeId}
+            colorScheme={isDarkMode ? ColorScheme.DARK : ColorScheme.LIGHT}
+            gestureHandling="greedy"
+            disableDefaultUI={true}
+            scaleControl={true}
+            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+            style={{ width: '100%', height: '100%' }}
+            onClick={() => setShowInfoWindow(false)}
+          >
+            <RadarOverlaysController
+              focusCenter={focusCenter}
+              ringAnchor={ringAnchor}
+              gpsAccuracyMeters={driverCoords?.accuracy ?? null}
+              zoomMode={zoomMode}
+              showTraffic={showTraffic}
+              showTransit={showTransit}
+              cameraRequestTick={cameraRequestTick}
             />
 
-            {/* District Polygons */}
-            <g aria-label="Wilayah kecamatan">
-              {zonePaths.map((z) => (
-                <path
-                  key={z.id}
-                  d={z.d}
-                  strokeWidth={1.2}
-                  strokeLinejoin="round"
-                  className={
-                    z.id === 'bogor-tengah' || z.id === 'ciomas'
-                      ? 'fill-white stroke-slate-300/90 dark:fill-zinc-900 dark:stroke-zinc-800'
-                      : 'fill-slate-50 stroke-slate-300/85 dark:fill-zinc-900/75 dark:stroke-zinc-800'
-                  }
-                />
-              ))}
-            </g>
-
-            {/* Kebun Raya Park */}
-            <g aria-hidden="true">
-              {parkPaths.map((p) => (
-                <path
-                  key={p.id}
-                  d={p.d}
-                  strokeWidth={1}
-                  className="fill-emerald-100/85 stroke-emerald-300/80 dark:fill-emerald-950/55 dark:stroke-emerald-800/60"
-                />
-              ))}
-            </g>
-
-            {/* Sungai Cisadane */}
-            <g aria-hidden="true">
-              {riverPaths.map((r) => (
-                <path
-                  key={r.id}
-                  d={r.d}
-                  fill="none"
-                  strokeWidth={3.5}
-                  strokeLinecap="round"
-                  className="stroke-sky-200/90 dark:stroke-sky-900/65"
-                />
-              ))}
-            </g>
-
-            {/* Primary Courier Roads with clean white casing */}
-            <g aria-hidden="true">
-              {corridorPaths.map((c) => (
-                <g key={c.id}>
-                  <path
-                    d={c.d}
-                    fill="none"
-                    strokeWidth={4.6}
-                    strokeLinecap="round"
-                    className="stroke-white/95 dark:stroke-zinc-950/90"
-                  />
-                  <path
-                    d={c.d}
-                    fill="none"
-                    strokeWidth={2.4}
-                    strokeLinecap="round"
-                    className="stroke-slate-300 dark:stroke-zinc-700"
-                  />
-                </g>
-              ))}
-            </g>
-
-            {/* Subtle District Watermark Labels (Only in Full View to keep Focus 3km ultra clean) */}
-            {zoomMode === 'full' && (
-              <g aria-hidden="true">
-                {zoneLabels.map((lbl) => (
-                  <text
-                    key={lbl.id}
-                    x={lbl.x}
-                    y={lbl.y}
-                    textAnchor="middle"
-                    style={{ paintOrder: 'stroke' }}
-                    strokeWidth={3}
-                    strokeLinejoin="round"
-                    className="fill-slate-400/70 stroke-white/85 text-[9.5px] font-bold uppercase tracking-wider dark:fill-zinc-600 dark:stroke-zinc-900/85"
-                  >
-                    {lbl.name}
-                  </text>
-                ))}
-              </g>
-            )}
-
-            {/* Concentric Radar Distance Rings (1km & 2km) */}
-            <g aria-hidden="true">
-              {radarRings.map((ring) => (
-                <g key={ring.km}>
-                  {ring.km === 1 && (
-                    <circle
-                      cx={ring.cx}
-                      cy={ring.cy}
-                      r={ring.r}
-                      fill="url(#radar-sweep-glow)"
-                    />
-                  )}
-                  <circle
-                    cx={ring.cx}
-                    cy={ring.cy}
-                    r={ring.r}
-                    fill="none"
-                    strokeWidth={1.1}
-                    strokeDasharray="5 4"
-                    className="stroke-sky-500/45 dark:stroke-sky-400/35"
-                  />
-                  <text
-                    x={ring.cx}
-                    y={ring.cy - ring.r + 12}
-                    textAnchor="middle"
-                    style={{ paintOrder: 'stroke' }}
-                    strokeWidth={2.5}
-                    className="font-mono-num fill-sky-700/85 stroke-white/90 text-[9.5px] font-bold dark:fill-sky-300/85 dark:stroke-zinc-900/90"
-                  >
-                    {ring.km} km
-                  </text>
-                </g>
-              ))}
-            </g>
-
-            {/* Saved Personal Spots (Violet Diamonds) */}
-            <g aria-label="Spot gacor pribadi tersimpan">
-              {personalMarkers.map(({ spot, x, y }) => (
-                <g key={spot.id} transform={`translate(${x}, ${y})`}>
-                  <polygon
-                    points="0,-6.5 6.5,0 0,6.5 -6.5,0"
-                    fill="#7C3AED"
-                    stroke="#FFFFFF"
-                    strokeWidth={1.6}
-                  />
-                </g>
-              ))}
-            </g>
-
-            {/* Ranked Hotspot Markers */}
-            <g data-testid="radar-hotspots-layer">
-              {hotspotMarkers.map((item) => {
-                const isSelected = selectedHotspot?.spot.id === item.spot.id;
-                const isTop3 = item.rank <= 3;
-                const fill = getHotspotFill(item.hotnessLevel);
-                const radius = isSelected ? 13 : isTop3 ? 11 : 8.5;
-                const placement = labelPlacements.get(item.spot.id);
-
-                return (
-                  <g
-                    key={item.spot.id}
-                    transform={`translate(${item.x}, ${item.y})`}
-                    onClick={() => onSelectSpot(item.spot.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectSpot(item.spot.id);
-                      }
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`#${item.rank} ${item.spot.name}, ${item.hotnessLevel}, keakuratan ${item.accuracyPercent}%`}
-                    className="cursor-pointer outline-none focus:outline-none"
-                  >
-                    {/* Generous invisible thumb tap area */}
-                    <circle r={20} fill="transparent" />
-
-                    {(isTop3 || isSelected) && (
-                      <circle
-                        r={radius + 6}
-                        fill={fill}
-                        fillOpacity={isSelected ? 0.24 : 0.14}
-                      />
-                    )}
-
-                    {isSelected && (
-                      <circle
-                        r={radius + 3.5}
-                        fill="none"
-                        stroke={fill}
-                        strokeWidth={2}
-                      />
-                    )}
-
-                    <circle
-                      r={radius}
-                      fill={fill}
-                      stroke="#FFFFFF"
-                      strokeWidth={2}
-                    />
-
-                    <text
-                      y={3.5}
-                      textAnchor="middle"
-                      className="font-mono-num fill-white text-[10px] font-bold pointer-events-none"
-                    >
-                      {item.rank}
-                    </text>
-
-                    {placement && (
-                      <text
-                        x={placement.dx}
-                        y={placement.dy}
-                        textAnchor={placement.anchor}
-                        style={{ paintOrder: 'stroke' }}
-                        strokeWidth={3.6}
-                        strokeLinejoin="round"
-                        className="fill-slate-900 stroke-white/95 text-[10.5px] font-bold pointer-events-none dark:fill-zinc-50 dark:stroke-zinc-950/95"
-                      >
-                        #{item.rank} {shortSpotLabel(item.spot.name)} · {item.accuracyPercent}%
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-            </g>
-
-            {/* Live Driver GPS Position Dot */}
-            {driverPixel && (
-              <g
-                data-testid="radar-driver-gps-dot"
-                transform={`translate(${driverPixel.x}, ${driverPixel.y})`}
-                aria-label="Posisi GPS Anda saat ini"
-              >
-                <circle
-                  r={driverPixel.accR}
-                  fill="#0284C7"
-                  fillOpacity={0.18}
-                  stroke="#0284C7"
-                  strokeOpacity={0.45}
-                  strokeWidth={1}
-                />
-                <circle
-                  r={7}
-                  fill="#0284C7"
-                  stroke="#FFFFFF"
-                  strokeWidth={2.5}
-                />
-                <text
-                  y={19}
-                  textAnchor="middle"
-                  style={{ paintOrder: 'stroke' }}
-                  strokeWidth={3.5}
-                  strokeLinejoin="round"
-                  className="fill-sky-700 stroke-white text-[10.5px] font-extrabold dark:fill-sky-300 dark:stroke-zinc-950"
-                >
-                  Anda
-                </text>
-              </g>
-            )}
-
-            {/* North Indicator (Top-Right) */}
-            <g transform={`translate(${SVG_WIDTH - 28}, 26)`} aria-hidden="true">
-              <circle
-                r={13}
-                strokeWidth={1}
-                className="fill-white/90 stroke-slate-300 dark:fill-zinc-900/90 dark:stroke-zinc-700"
+            {/* Ranked Bogor & Ciomas Hotspot Advanced Markers */}
+            {filteredHotspots.map((item) => (
+              <HotspotAdvancedMarker
+                key={item.spot.id}
+                item={item}
+                isSelected={selectedHotspot?.spot.id === item.spot.id}
+                onSelect={handleSelectMarker}
               />
-              <polygon points="0,-8 -3,1 0,-1 3,1" className="fill-[#EE4D2D]" />
-              <text
-                y={8}
-                textAnchor="middle"
-                className="fill-slate-700 text-[7.5px] font-bold dark:fill-zinc-300"
+            ))}
+
+            {/* Personal Saved Spots (Gold Star Pin like Google Maps Saved Places) */}
+            {filteredPersonalSpots.map((ps) => (
+              <AdvancedMarker
+                key={ps.id}
+                position={{ lat: ps.lat as number, lng: ps.lng as number }}
+                zIndex={28}
+                title={`Spot Pribadi: ${ps.name}`}
               >
-                U
-              </text>
-            </g>
-          </g>
-        </svg>
+                <div className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#F59E0B] text-white shadow-md">
+                  <Star className="h-3.5 w-3.5 fill-white" aria-hidden="true" />
+                </div>
+              </AdvancedMarker>
+            ))}
+
+            {/* Live Driver GPS Blue Dot ("Anda") */}
+            {driverCoords && (
+              <AdvancedMarker
+                position={{ lat: driverCoords.lat, lng: driverCoords.lng }}
+                zIndex={50}
+                title="Posisi GPS Anda"
+              >
+                <div
+                  data-testid="radar-driver-gps-dot"
+                  className="relative flex flex-col items-center"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-9 w-9 rounded-full bg-[#1A73E8]/25 animate-ping absolute -top-2.5"
+                  />
+                  <div className="relative h-4.5 w-4.5 rounded-full border-[3px] border-white bg-[#1A73E8] shadow-md" />
+                  <span className="mt-1 rounded-full bg-white/95 px-1.5 py-0.5 text-[10px] font-extrabold text-[#1A73E8] shadow-xs dark:bg-zinc-900/95 dark:text-[#60A5FA]">
+                    Anda
+                  </span>
+                </div>
+              </AdvancedMarker>
+            )}
+
+            {/* Anchored InfoWindow for Selected Marker */}
+            {showInfoWindow && infoAnchor && selectedHotspot && (
+              <InfoWindow
+                anchor={infoAnchor}
+                maxWidth={250}
+                onCloseClick={() => setShowInfoWindow(false)}
+              >
+                <div className="p-0.5 text-slate-900">
+                  <p className="text-[11px] font-bold text-[#EE4D2D]">
+                    Peringkat #{selectedHotspot.rank} · {selectedHotspot.hotnessLevel} (
+                    {selectedHotspot.accuracyPercent}%)
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold leading-snug text-slate-900">
+                    {selectedHotspot.spot.name}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    {selectedHotspot.activeHourWindowLabel}
+                    {selectedHotspot.distanceKm !== null
+                      ? ` · ${formatDistanceLabel(selectedHotspot.distanceKm)}`
+                      : ''}
+                  </p>
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <a
+                      href={buildMapsDirectionsUrl(
+                        selectedHotspot.spot.lat,
+                        selectedHotspot.spot.lng,
+                        selectedHotspot.spot.name
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#EE4D2D] px-2.5 py-1 text-[11px] font-bold text-white"
+                    >
+                      <Navigation className="h-3 w-3" aria-hidden="true" />
+                      <span>Rute</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUseSpotInTimer(selectedHotspot.spot.id);
+                        setShowInfoWindow(false);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800"
+                    >
+                      <Timer className="h-3 w-3 text-[#EE4D2D]" aria-hidden="true" />
+                      <span>Setel Timer</span>
+                    </button>
+                  </div>
+                </div>
+              </InfoWindow>
+            )}
+          </GoogleMap>
+        )}
       </div>
 
-      {/* 4. Quick-Select Top 3 Hotspots Strip */}
+      {/* 4. Quick-Select Top 3 Realtime Hotspots Strip */}
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {hotspots.slice(0, 3).map((item) => {
+        {(filteredHotspots.length > 0 ? filteredHotspots : hotspots).slice(0, 3).map((item) => {
           const isSelected = selectedHotspot?.spot.id === item.spot.id;
           return (
             <button
               key={item.spot.id}
               type="button"
-              onClick={() => onSelectSpot(item.spot.id)}
+              onClick={() => {
+                onSelectSpot(item.spot.id);
+                setShowInfoWindow(false);
+                setCameraRequestTick((t) => t + 1);
+              }}
               aria-pressed={isSelected}
               className={`flex min-h-[48px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
                 isSelected
@@ -822,7 +927,7 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
                   {item.distanceKm !== null
                     ? `${formatDistanceLabel(item.distanceKm)} · ~${item.etaMinutes} mnt`
-                    : item.spot.area}
+                    : item.activeHourWindowLabel}
                 </p>
               </div>
               <span
@@ -905,7 +1010,6 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
             </div>
           </div>
 
-          {/* Slim Visual Accuracy Meter */}
           <div className="mt-2.5">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800">
               <div
@@ -917,15 +1021,15 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
         </div>
       )}
 
-      {/* 6. Simple Scannable Map Legend & Overall 2-Hour Accuracy */}
+      {/* 6. Legend & Active Hour Accuracy */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px] font-medium text-slate-500 dark:border-zinc-800 dark:text-zinc-400">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <Crosshair className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+            <Crosshair className="h-3.5 w-3.5 text-[#1A73E8] dark:text-sky-400" aria-hidden="true" />
             <span>Posisi GPS</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#EE4D2D]" aria-hidden="true" />
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#EA4335]" aria-hidden="true" />
             <span>Sangat Ramai</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -933,7 +1037,7 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
             <span>Ramai</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rotate-45 bg-violet-600" aria-hidden="true" />
+            <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" aria-hidden="true" />
             <span>Spot Pribadi</span>
           </span>
         </div>

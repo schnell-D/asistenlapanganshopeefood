@@ -463,6 +463,11 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
               <span>
                 Kotor: <strong className="text-slate-900 dark:text-zinc-100">{formatRupiah(selectedPoint.grossIncome)}</strong>
               </span>
+              {selectedPoint.yesterdayIncentive > 0 && (
+                <span>
+                  Insentif: <strong className="text-emerald-700 dark:text-emerald-400">+{formatRupiah(selectedPoint.yesterdayIncentive)}</strong>
+                </span>
+              )}
               <span>
                 Keluar: <strong className="text-slate-900 dark:text-zinc-100">{formatRupiah(selectedPoint.totalExpenses)}</strong>
               </span>

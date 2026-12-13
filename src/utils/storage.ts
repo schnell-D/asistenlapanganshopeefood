@@ -45,6 +45,7 @@ export function createDefaultFinance(dateKey: string): DailyFinance {
   return {
     dateKey,
     grossIncome: 0,
+    yesterdayIncentive: 0,
     fuelCost: 0,
     foodCost: 0,
     parkingCost: 0,
@@ -82,6 +83,7 @@ export function upsertFinanceHistoryEntry(
   const entry: DailyFinanceHistoryEntry = {
     dateKey: finance.dateKey,
     grossIncome: finance.grossIncome,
+    yesterdayIncentive: profit.yesterdayIncentive,
     totalExpenses: profit.totalExpenses,
     netProfit: profit.netProfit,
     dailyTarget: finance.dailyTarget,
@@ -98,7 +100,13 @@ export function getInitialFinance(todayDateKey: string): DailyFinance {
   if (!saved) return createDefaultFinance(todayDateKey);
   if (saved.dateKey !== todayDateKey) {
     // Archive previous day's saved finance into history before rolling over
-    if (saved.grossIncome > 0 || saved.fuelCost > 0 || saved.foodCost > 0 || saved.parkingCost > 0) {
+    if (
+      saved.grossIncome > 0 ||
+      (saved.yesterdayIncentive ?? 0) > 0 ||
+      saved.fuelCost > 0 ||
+      saved.foodCost > 0 ||
+      saved.parkingCost > 0
+    ) {
       const prevHistory = getInitialFinanceHistory();
       saveToStorage('financeHistory', upsertFinanceHistoryEntry(prevHistory, saved));
     }
@@ -110,7 +118,10 @@ export function getInitialFinance(todayDateKey: string): DailyFinance {
       codDeposit: saved.codDeposit || 0,
     };
   }
-  return saved;
+  return {
+    yesterdayIncentive: 0,
+    ...saved,
+  };
 }
 
 export function getInitialDarkMode(): boolean {

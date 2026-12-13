@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
 import { AnimatePresence, motion } from 'motion/react';
 import { BOGOR_CIOMAS_SPOTS } from './data/bogorSpots';
 import type {
@@ -18,7 +19,7 @@ import {
 } from './utils/fieldLogic';
 import {
   evaluateSpotHotspots,
-  getTwoHourSlotContext,
+  getRealtimeHourContext,
 } from './utils/radarHotspotLogic';
 import {
   createDefaultFinance,
@@ -42,6 +43,9 @@ import { RadarSpotTab } from './components/RadarSpotTab';
 import { PolaRiwayatTab } from './components/PolaRiwayatTab';
 import { DompetBbmTab } from './components/DompetBbmTab';
 import { UtilitasTab } from './components/UtilitasTab';
+
+const GOOGLE_MAPS_API_KEY =
+  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
 
 function makeId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -73,13 +77,24 @@ export default function App() {
 
   const [coords, setCoords] = useState<GeoCoords | null>(null);
   const [isFollowingGps, setIsFollowingGps] = useState<boolean>(true);
+  const [isRefreshingGps, setIsRefreshingGps] = useState<boolean>(false);
   const [gpsMessage, setGpsMessage] = useState<string | null>(null);
   const [hotspotCheckAt, setHotspotCheckAt] = useState<Date>(() => new Date());
   const [isLogging, setIsLogging] = useState<ServiceType | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [hasMapsQuotaError, setHasMapsQuotaError] = useState<boolean>(false);
 
-  const twoHourSlot = useMemo(() => getTwoHourSlotContext(now), [now]);
-  const lastSlotKeyRef = useRef<string>(twoHourSlot.slotKey);
+  const realtimeHour = useMemo(() => getRealtimeHourContext(now), [now]);
+  const minuteBucketKey = `${clock.dateKey}-${realtimeHour.hour}-${realtimeHour.minute}`;
+  const lastMinuteBucketRef = useRef<string>(minuteBucketKey);
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => {
+      setHasMapsQuotaError(true);
+    };
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+  }, []);
 
   // Real-time 1s WIB clock tick
   useEffect(() => {
@@ -89,17 +104,13 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Automatically trigger 2-hour hotspot refresh when WIB 2-hour slot advances
+  // Automatically keep active hotspot recommendations synced to current real-time minute/hour
   useEffect(() => {
-    if (twoHourSlot.slotKey !== lastSlotKeyRef.current) {
-      lastSlotKeyRef.current = twoHourSlot.slotKey;
+    if (minuteBucketKey !== lastMinuteBucketRef.current) {
+      lastMinuteBucketRef.current = minuteBucketKey;
       setHotspotCheckAt(new Date());
-      setToast({
-        id: Date.now(),
-        text: `Titik ramai 2-jam diperbarui (${twoHourSlot.slotLabel})`,
-      });
     }
-  }, [twoHourSlot.slotKey, twoHourSlot.slotLabel]);
+  }, [minuteBucketKey]);
 
   // Passive realtime GPS watch while Follow GPS mode is active
   useEffect(() => {
@@ -213,14 +224,18 @@ export default function App() {
   };
 
   const handleRefreshGpsAndHotspots = async () => {
+    setIsRefreshingGps(true);
     setHotspotCheckAt(new Date());
     const freshCoords = await getCurrentPositionPassive(true);
+    setIsRefreshingGps(false);
     if (freshCoords) {
       setCoords(freshCoords);
       setGpsMessage(null);
-      showToast(`Radar diperbarui (${twoHourSlot.slotLabel}) · GPS ±${freshCoords.accuracy ?? '-'} m`);
+      showToast(
+        `GPS diperbarui (${realtimeHour.currentTimeLabel}) · akurasi ±${freshCoords.accuracy ?? '-'} m`
+      );
     } else {
-      showToast(`Keakuratan titik ramai diperbarui (${twoHourSlot.slotLabel})`);
+      showToast(`Titik aktif jam ${realtimeHour.currentTimeLabel} disegarkan`);
     }
   };
 
@@ -339,8 +354,25 @@ export default function App() {
     showToast('Data order & keuangan hari ini direset');
   };
 
-  return (
+  const appShell = (
     <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-zinc-950 dark:text-zinc-100">
+      {hasMapsQuotaError && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       <TopCockpit
         clock={clock}
         rainMode={rainMode}
@@ -373,8 +405,11 @@ export default function App() {
                 personalSpots={personalSpots}
                 driverCoords={coords}
                 isFollowingGps={isFollowingGps}
+                isRefreshingGps={isRefreshingGps}
                 gpsMessage={gpsMessage}
-                twoHourSlot={twoHourSlot}
+                realtimeHour={realtimeHour}
+                isDarkMode={isDarkMode}
+                hasMapsApiKey={Boolean(GOOGLE_MAPS_API_KEY)}
                 onToggleFollowGps={handleToggleFollowGps}
                 onRefreshGpsAndHotspots={handleRefreshGpsAndHotspots}
                 onAddPersonalSpot={handleAddPersonalSpot}
@@ -387,6 +422,8 @@ export default function App() {
               <PolaRiwayatTab
                 orders={orders}
                 todayDateKey={clock.dateKey}
+                isDarkMode={isDarkMode}
+                hasMapsApiKey={Boolean(GOOGLE_MAPS_API_KEY)}
                 onDeleteOrder={handleDeleteOrder}
               />
             )}
@@ -420,5 +457,20 @@ export default function App() {
       <Toast toast={toast} />
       <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
     </div>
+  );
+
+  if (!GOOGLE_MAPS_API_KEY) {
+    return appShell;
+  }
+
+  return (
+    <APIProvider
+      apiKey={GOOGLE_MAPS_API_KEY}
+      libraries={['marker']}
+      language="id"
+      region="ID"
+    >
+      {appShell}
+    </APIProvider>
   );
 }

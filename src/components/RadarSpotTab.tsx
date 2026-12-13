@@ -19,10 +19,10 @@ import type {
   DatePhase,
   GeoCoords,
   PersonalSpot,
+  RealtimeHourContext,
   SpotHotspotStatus,
   SpotTag,
   TimePhase,
-  TwoHourSlotInfo,
 } from '../types/field';
 import { buildMapsDirectionsUrl, getNextCorridorSpot } from '../utils/fieldLogic';
 import { formatDistanceLabel } from '../utils/radarHotspotLogic';
@@ -40,8 +40,11 @@ interface RadarSpotTabProps {
   personalSpots: PersonalSpot[];
   driverCoords: GeoCoords | null;
   isFollowingGps: boolean;
+  isRefreshingGps: boolean;
   gpsMessage: string | null;
-  twoHourSlot: TwoHourSlotInfo;
+  realtimeHour: RealtimeHourContext;
+  isDarkMode: boolean;
+  hasMapsApiKey: boolean;
   onToggleFollowGps: () => void;
   onRefreshGpsAndHotspots: () => void;
   onAddPersonalSpot: (spot: Omit<PersonalSpot, 'id' | 'createdAt'>) => void;
@@ -58,8 +61,11 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
   personalSpots,
   driverCoords,
   isFollowingGps,
+  isRefreshingGps,
   gpsMessage,
-  twoHourSlot,
+  realtimeHour,
+  isDarkMode,
+  hasMapsApiKey,
   onToggleFollowGps,
   onRefreshGpsAndHotspots,
   onAddPersonalSpot,
@@ -147,7 +153,7 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
     setFormError('');
     setIsSavingGps(true);
 
-    const coords = (await getCurrentPositionPassive()) ?? driverCoords;
+    const coords = (await getCurrentPositionPassive(true)) ?? driverCoords;
     setLastCoords(coords);
 
     onAddPersonalSpot({
@@ -181,19 +187,22 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
     if (homeMode) {
       return 'Mode Pulang aktif: urutan koridor berantai dari Pusat Bogor menuju Ciomas.';
     }
-    return `Rekomendasi & keakuratan aktif untuk ${timePhase} · Slot ${twoHourSlot.slotLabel} (${datePhase}).`;
+    return `Titik aktif realtime jam ${realtimeHour.currentHourLabel} · ${timePhase} (${datePhase}).`;
   })();
 
   return (
     <div className="space-y-5">
-      {/* 0. Realtime GPS-Following Radar Spot Map + 2-Hour Accuracy Engine */}
+      {/* 0. Google Maps Styled Realtime Radar Spot Map */}
       <RadarSpotMapCard
         hotspots={hotspots}
         personalSpots={personalSpots}
         driverCoords={driverCoords}
         isFollowingGps={isFollowingGps}
+        isRefreshingGps={isRefreshingGps}
         gpsMessage={gpsMessage}
-        twoHourSlot={twoHourSlot}
+        realtimeHour={realtimeHour}
+        isDarkMode={isDarkMode}
+        hasMapsApiKey={hasMapsApiKey}
         selectedSpotId={anchorSpotId}
         onSelectSpot={(id) => {
           setHasManualSelection(true);
@@ -531,7 +540,7 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
 
           <AnimatePresence mode="popLayout">
             <motion.div
-              key={`${rainMode}-${homeMode}-${timePhase}-${twoHourSlot.slotIndex}`}
+              key={`${rainMode}-${homeMode}-${timePhase}-${realtimeHour.hourKey}`}
               initial={{ opacity: 0.4, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0.4, y: -4 }}
@@ -624,7 +633,7 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                     </p>
 
                     <p className="mt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      {item.reason}
+                      {item.reason} · Jam ramai: <span className="font-mono-num">{item.activeHourWindowLabel}</span>
                     </p>
 
                     <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">

@@ -9,6 +9,7 @@ export interface SevenDayPoint {
   shortDate: string;
   fullLabel: string;
   grossIncome: number;
+  yesterdayIncentive: number;
   totalExpenses: number;
   netProfit: number;
   dailyTarget: number;
@@ -76,6 +77,7 @@ export function buildSevenDayIncomeSeries(params: {
   historyMap.set(todayDateKey, {
     dateKey: todayDateKey,
     grossIncome: currentFinance.grossIncome,
+    yesterdayIncentive: todaySummary.yesterdayIncentive,
     totalExpenses: todaySummary.totalExpenses,
     netProfit: todaySummary.netProfit,
     dailyTarget: currentFinance.dailyTarget,
@@ -91,11 +93,12 @@ export function buildSevenDayIncomeSeries(params: {
 
     const record = historyMap.get(dk);
     const grossIncome = record?.grossIncome ?? 0;
+    const yesterdayIncentive = record?.yesterdayIncentive ?? 0;
     const totalExpenses = record?.totalExpenses ?? 0;
     const netProfit = record?.netProfit ?? 0;
     const dailyTarget = record?.dailyTarget || currentFinance.dailyTarget || 150000;
     const isToday = dk === todayDateKey;
-    const hasData = grossIncome > 0 || totalExpenses > 0;
+    const hasData = grossIncome > 0 || yesterdayIncentive > 0 || totalExpenses > 0;
     const metTarget = netProfit >= dailyTarget && dailyTarget > 0;
 
     points.push({
@@ -104,6 +107,7 @@ export function buildSevenDayIncomeSeries(params: {
       shortDate: `${dayNum}/${String(monthIdx + 1).padStart(2, '0')}`,
       fullLabel: `${FULL_DAYS_ID[dayIdx]}, ${dayNum} ${SHORT_MONTHS_ID[monthIdx]}`,
       grossIncome,
+      yesterdayIncentive,
       totalExpenses,
       netProfit,
       dailyTarget,

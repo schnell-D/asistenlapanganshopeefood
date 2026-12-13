@@ -1,13 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import * as d3 from 'd3';
-import type { GeoPermissibleObjects } from 'd3';
-import { Eye, Flame, MapPin } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BOGOR_CORRIDORS_GEOJSON,
-  BOGOR_LANDMARKS,
-  BOGOR_SAMPLE_HEAT_POINTS,
-  BOGOR_ZONES_GEOJSON,
-} from '../data/bogorGeo';
+  AdvancedMarker,
+  APILoadingStatus,
+  ColorScheme,
+  InfoWindow,
+  Map as GoogleMap,
+  useApiLoadingStatus,
+  useMap,
+} from '@vis.gl/react-google-maps';
+import { Eye, Flame, MapPin } from 'lucide-react';
+import { BOGOR_SAMPLE_HEAT_POINTS } from '../data/bogorGeo';
 import type { OrderLog } from '../types/field';
 import { getWibClockContext } from '../utils/fieldLogic';
 import {
@@ -19,13 +21,13 @@ import {
 interface OrderHeatmapCardProps {
   orders: OrderLog[];
   todayDateKey: string;
+  isDarkMode: boolean;
+  hasMapsApiKey: boolean;
 }
 
-interface PlottedPoint {
+interface PlottedHeatPoint {
   id: string;
   service: 'Food' | 'SPX';
-  x: number;
-  y: number;
   lat: number;
   lng: number;
   zoneName: string;
@@ -33,79 +35,144 @@ interface PlottedPoint {
   isPreview: boolean;
 }
 
-const SVG_WIDTH = 640;
-const SVG_HEIGHT = 440;
+const HEATMAP_MAP_ID = 'heatmap-gmap';
+const BOGOR_HEATMAP_CENTER = { lat: -6.5945, lng: 106.783 };
+
+interface HeatCirclesLayerProps {
+  points: PlottedHeatPoint[];
+}
+
+const HeatCirclesLayer: React.FC<HeatCirclesLayerProps> = ({ points }) => {
+  const map = useMap(HEATMAP_MAP_ID);
+  const circlesRef = useRef<google.maps.Circle[]>([]);
+
+  useEffect(() => {
+    if (!map || typeof google === 'undefined' || !google.maps) return;
+
+    circlesRef.current.forEach((circle) => circle.setMap(null));
+    circlesRef.current = [];
+
+    const nextCircles: google.maps.Circle[] = [];
+
+    for (const pt of points) {
+      // Count nearby points (~1.1 km) to intensify density radius and fill
+      const nearbyCount = points.filter((other) => {
+        const dLat = (other.lat - pt.lat) * 111;
+        const dLng = (other.lng - pt.lng) * 110;
+        return Math.hypot(dLat, dLng) <= 1.1;
+      }).length;
+
+      const intensity = Math.min(1, nearbyCount / 3);
+      const outerColor = pt.service === 'Food' ? '#FB923C' : '#38BDF8';
+      const coreColor = pt.service === 'Food' ? '#EA4335' : '#1A73E8';
+
+      nextCircles.push(
+        new google.maps.Circle({
+          map,
+          center: { lat: pt.lat, lng: pt.lng },
+          radius: 520 + intensity * 240,
+          fillColor: outerColor,
+          fillOpacity: 0.14 + intensity * 0.12,
+          strokeWeight: 0,
+          clickable: false,
+        }),
+        new google.maps.Circle({
+          map,
+          center: { lat: pt.lat, lng: pt.lng },
+          radius: 230 + intensity * 90,
+          fillColor: coreColor,
+          fillOpacity: 0.24 + intensity * 0.18,
+          strokeWeight: 0,
+          clickable: false,
+        })
+      );
+    }
+
+    circlesRef.current = nextCircles;
+
+    if (points.length > 0) {
+      const bounds = new google.maps.LatLngBounds();
+      points.forEach((pt) => bounds.extend({ lat: pt.lat, lng: pt.lng }));
+      if (points.length === 1) {
+        map.panTo({ lat: points[0].lat, lng: points[0].lng });
+        map.setZoom(14);
+      } else {
+        map.fitBounds(bounds, 48);
+      }
+    } else {
+      map.panTo(BOGOR_HEATMAP_CENTER);
+      map.setZoom(13);
+    }
+
+    return () => {
+      circlesRef.current.forEach((circle) => circle.setMap(null));
+      circlesRef.current = [];
+    };
+  }, [map, points]);
+
+  return null;
+};
+
+interface OrderPointMarkerProps {
+  pt: PlottedHeatPoint;
+  isSelected: boolean;
+  onSelect: (pt: PlottedHeatPoint, markerEl: google.maps.marker.AdvancedMarkerElement | null) => void;
+}
+
+const OrderPointMarker: React.FC<OrderPointMarkerProps> = ({
+  pt,
+  isSelected,
+  onSelect,
+}) => {
+  const [markerInstance, setMarkerInstance] =
+    useState<google.maps.marker.AdvancedMarkerElement | null>(null);
+
+  const refCallback = useCallback(
+    (m: google.maps.marker.AdvancedMarkerElement | null) => {
+      setMarkerInstance(m);
+    },
+    []
+  );
+
+  return (
+    <AdvancedMarker
+      ref={refCallback}
+      position={{ lat: pt.lat, lng: pt.lng }}
+      zIndex={isSelected ? 30 : 12}
+      title={`${pt.service} di ${pt.zoneName} (${pt.timeLabel})`}
+      onClick={() => onSelect(pt, markerInstance)}
+    >
+      <div
+        className={`rounded-full border-2 border-white shadow-md transition-transform ${
+          isSelected ? 'h-4.5 w-4.5 scale-125 ring-4 ring-white/40' : 'h-3.5 w-3.5 hover:scale-110'
+        }`}
+        style={{
+          backgroundColor: pt.service === 'Food' ? '#EA4335' : '#1A73E8',
+        }}
+      />
+    </AdvancedMarker>
+  );
+};
 
 export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
   orders,
   todayDateKey,
+  isDarkMode,
+  hasMapsApiKey,
 }) => {
+  const apiStatus = useApiLoadingStatus();
   const [serviceFilter, setServiceFilter] = useState<HeatmapServiceFilter>('all');
   const [showPreview, setShowPreview] = useState(false);
-  const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
+  const [selectedPoint, setSelectedPoint] = useState<PlottedHeatPoint | null>(null);
+  const [infoAnchor, setInfoAnchor] =
+    useState<google.maps.marker.AdvancedMarkerElement | null>(null);
 
   const dataset = useMemo(
     () => prepareTodayHeatmapData(orders, todayDateKey, serviceFilter),
     [orders, todayDateKey, serviceFilter]
   );
 
-  // D3 Mercator projection fitted cleanly to Bogor & Ciomas GeoJSON bounds
-  const { projection, pathGenerator, zonePaths, corridorPaths, zoneLabels, landmarkCoords } =
-    useMemo(() => {
-      const proj = d3
-        .geoMercator()
-        .fitExtent(
-          [
-            [26, 26],
-            [SVG_WIDTH - 26, SVG_HEIGHT - 26],
-          ],
-          BOGOR_ZONES_GEOJSON as unknown as GeoPermissibleObjects
-        );
-      const gen = d3.geoPath(proj);
-
-      const zPaths = BOGOR_ZONES_GEOJSON.features.map((feature) => ({
-        id: feature.properties.id,
-        name: feature.properties.name,
-        d: gen(feature as unknown as GeoPermissibleObjects) ?? '',
-      }));
-
-      const cPaths = BOGOR_CORRIDORS_GEOJSON.features.map((feature) => ({
-        id: feature.properties.id,
-        name: feature.properties.name,
-        d: gen(feature as unknown as GeoPermissibleObjects) ?? '',
-      }));
-
-      const zLabels = BOGOR_ZONES_GEOJSON.features.map((feature) => {
-        const pt = proj([feature.properties.labelLng, feature.properties.labelLat]) ?? [0, 0];
-        return {
-          id: feature.properties.id,
-          name: feature.properties.name,
-          x: pt[0],
-          y: pt[1],
-        };
-      });
-
-      const lCoords = BOGOR_LANDMARKS.map((lm) => {
-        const pt = proj([lm.lng, lm.lat]) ?? [0, 0];
-        return {
-          ...lm,
-          x: pt[0],
-          y: pt[1],
-        };
-      });
-
-      return {
-        projection: proj,
-        pathGenerator: gen,
-        zonePaths: zPaths,
-        corridorPaths: cPaths,
-        zoneLabels: zLabels,
-        landmarkCoords: lCoords,
-      };
-    }, []);
-
-  // Build active points (real today GPS orders, or optional Bogor sample preview)
-  const plottedPoints: PlottedPoint[] = useMemo(() => {
+  const plottedPoints: PlottedHeatPoint[] = useMemo(() => {
     const sourcePoints = showPreview
       ? BOGOR_SAMPLE_HEAT_POINTS.filter(
           (p) => serviceFilter === 'all' || p.service === serviceFilter
@@ -124,71 +191,31 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
           isPreview: false,
         }));
 
-    return sourcePoints
-      .map((pt) => {
-        const projected = projection([pt.lng, pt.lat]);
-        if (!projected) return null;
-        const ctx = getWibClockContext(new Date(pt.timestamp));
-        return {
-          id: pt.id,
-          service: pt.service,
-          x: projected[0],
-          y: projected[1],
-          lat: pt.lat,
-          lng: pt.lng,
-          zoneName: pt.label || findNearestBogorZoneName(pt.lat, pt.lng),
-          timeLabel: pt.isPreview ? 'Contoh Titik' : `${ctx.shortTime} WIB`,
-          isPreview: pt.isPreview,
-        };
-      })
-      .filter((p): p is PlottedPoint => p !== null);
-  }, [dataset.insidePoints, projection, showPreview, serviceFilter]);
-
-  // Compute D3 kernel density contours for heat intensity visualization
-  const { contourPaths, colorScale } = useMemo(() => {
-    if (plottedPoints.length === 0) {
+    return sourcePoints.map((pt) => {
+      const ctx = getWibClockContext(new Date(pt.timestamp));
       return {
-        contourPaths: [] as Array<{ d: string; value: number; fill: string }>,
-        colorScale: d3.scaleSequential(d3.interpolateYlOrRd).domain([0, 1]),
+        id: pt.id,
+        service: pt.service,
+        lat: pt.lat,
+        lng: pt.lng,
+        zoneName: pt.label || findNearestBogorZoneName(pt.lat, pt.lng),
+        timeLabel: pt.isPreview ? 'Contoh Titik' : `${ctx.shortTime} WIB`,
+        isPreview: pt.isPreview,
       };
-    }
-
-    const density = d3
-      .contourDensity<PlottedPoint>()
-      .x((d) => d.x)
-      .y((d) => d.y)
-      .size([SVG_WIDTH, SVG_HEIGHT])
-      .bandwidth(30)
-      .thresholds(10)(plottedPoints);
-
-    const maxVal = d3.max(density, (d) => d.value) ?? 0.01;
-    const scale = d3
-      .scaleSequential((t) => d3.interpolateYlOrRd(0.2 + t * 0.78))
-      .domain([0, maxVal]);
-
-    const pixelPath = d3.geoPath();
-    const cPaths = density.map((contour) => ({
-      d: pixelPath(contour as unknown as GeoPermissibleObjects) ?? '',
-      value: contour.value,
-      fill: scale(contour.value),
-    }));
-
-    return { contourPaths: cPaths, colorScale: scale };
-  }, [plottedPoints]);
-
-  const selectedPoint = plottedPoints.find((p) => p.id === selectedPointId) ?? null;
+    });
+  }, [dataset.insidePoints, showPreview, serviceFilter]);
 
   const activeHottestZone = useMemo(() => {
     if (!showPreview) return dataset.hottestZoneName;
     if (plottedPoints.length === 0) return null;
-    const counts = new Map<string, number>();
+    const counts: Record<string, number> = {};
     for (const pt of plottedPoints) {
       const z = findNearestBogorZoneName(pt.lat, pt.lng);
-      counts.set(z, (counts.get(z) ?? 0) + 1);
+      counts[z] = (counts[z] ?? 0) + 1;
     }
     let best: string | null = null;
     let max = -1;
-    for (const [k, v] of counts.entries()) {
+    for (const [k, v] of Object.entries(counts)) {
       if (v > max) {
         max = v;
         best = k;
@@ -197,9 +224,23 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
     return best;
   }, [showPreview, dataset.hottestZoneName, plottedPoints]);
 
+  const handleSelectPoint = useCallback(
+    (pt: PlottedHeatPoint, markerEl: google.maps.marker.AdvancedMarkerElement | null) => {
+      setSelectedPoint(pt);
+      setInfoAnchor(markerEl);
+    },
+    []
+  );
+
+  const isMapError =
+    !hasMapsApiKey ||
+    apiStatus === APILoadingStatus.AUTH_FAILURE ||
+    apiStatus === APILoadingStatus.FAILED;
+
   return (
     <section
       aria-labelledby="heatmap-heading"
+      data-testid="order-heatmap-card"
       className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -214,11 +255,10 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-            Sebaran koordinat order hari ini di peta wilayah Bogor &amp; Ciomas.
+            Sebaran koordinat order hari ini di peta Google Maps Bogor &amp; Ciomas.
           </p>
         </div>
 
-        {/* Service Filter Segmented Control */}
         <div
           role="group"
           aria-label="Filter layanan pada heatmap"
@@ -236,7 +276,8 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
               type="button"
               onClick={() => {
                 setServiceFilter(item.id);
-                setSelectedPointId(null);
+                setSelectedPoint(null);
+                setInfoAnchor(null);
               }}
               aria-pressed={serviceFilter === item.id}
               className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-all whitespace-nowrap ${
@@ -251,7 +292,6 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
         </div>
       </div>
 
-      {/* Summary Metadata Line (Zero-pill discipline) */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400">
         <p>
           <span className="font-mono-num font-bold text-slate-900 dark:text-zinc-100">
@@ -273,9 +313,11 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
 
         <button
           type="button"
+          data-testid="heatmap-preview-btn"
           onClick={() => {
             setShowPreview((v) => !v);
-            setSelectedPointId(null);
+            setSelectedPoint(null);
+            setInfoAnchor(null);
           }}
           aria-pressed={showPreview}
           className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
@@ -289,181 +331,76 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
         </button>
       </div>
 
-      {/* D3 SVG Map Container */}
-      <div className="relative mt-3 overflow-hidden rounded-xl bg-slate-100/90 dark:bg-zinc-950">
-        <svg
-          data-testid="bogor-heatmap-svg"
-          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-          role="img"
-          aria-label="Peta heatmap intensitas order wilayah Bogor dan Ciomas"
-          className="block h-auto w-full select-none"
-        >
-          <defs>
-            <filter id="heat-blur" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="5" />
-            </filter>
-            <radialGradient id="point-glow-food" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#EE4D2D" stopOpacity="0.6" />
-              <stop offset="100%" stopColor="#EE4D2D" stopOpacity="0" />
-            </radialGradient>
-            <radialGradient id="point-glow-spx" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#F59E0B" stopOpacity="0.55" />
-              <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          {/* 1. Bogor & Ciomas District Polygons */}
-          <g aria-label="Wilayah kecamatan Bogor dan Ciomas">
-            {zonePaths.map((zone) => (
-              <path
-                key={zone.id}
-                d={zone.d}
-                className="fill-white stroke-slate-300/90 transition-colors dark:fill-zinc-900 dark:stroke-zinc-800"
-                strokeWidth={1.2}
-              />
-            ))}
-          </g>
-
-          {/* 2. Main Road Corridors */}
-          <g aria-label="Koridor jalan utama">
-            {corridorPaths.map((corridor) => (
-              <path
-                key={corridor.id}
-                d={corridor.d}
-                fill="none"
-                className="stroke-slate-300 dark:stroke-zinc-700"
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                strokeDasharray="4 4"
-              />
-            ))}
-          </g>
-
-          {/* 3. D3 Kernel Density Contours */}
-          {contourPaths.length > 0 && (
-            <g filter="url(#heat-blur)" opacity={0.72} aria-hidden="true">
-              {contourPaths.map((c, idx) => (
-                <path
-                  key={idx}
-                  d={c.d}
-                  fill={c.fill}
-                  fillOpacity={Math.min(0.85, 0.25 + (idx / contourPaths.length) * 0.6)}
-                />
-              ))}
-            </g>
-          )}
-
-          {/* 4. Zone Name Labels */}
-          <g aria-hidden="true">
-            {zoneLabels.map((lbl) => (
-              <text
-                key={lbl.id}
-                x={lbl.x}
-                y={lbl.y}
-                textAnchor="middle"
-                className="fill-slate-400 text-[10px] font-semibold uppercase tracking-wide dark:fill-zinc-600"
-              >
-                {lbl.name}
-              </text>
-            ))}
-          </g>
-
-          {/* 5. Key Landmarks */}
-          <g aria-hidden="true">
-            {landmarkCoords.map((lm) => {
-              const isLeftLabel = lm.id === 'stasiun' || lm.id === 'gunung-batu';
-              return (
-                <g key={lm.id} transform={`translate(${lm.x}, ${lm.y})`}>
-                  <circle
-                    r={2.5}
-                    className="fill-slate-500 dark:fill-zinc-400"
-                  />
-                  <text
-                    x={isLeftLabel ? -6 : 5}
-                    y={lm.id === 'stasiun' ? -5 : 3}
-                    textAnchor={isLeftLabel ? 'end' : 'start'}
-                    className="fill-slate-600 text-[9.5px] font-medium dark:fill-zinc-400"
-                  >
-                    {lm.name}
-                  </text>
-                </g>
-              );
-            })}
-          </g>
-
-          {/* 6. Individual Order Heat Points */}
-          <g data-testid="heatmap-points-layer">
-            {plottedPoints.map((pt) => {
-              const isSelected = pt.id === selectedPointId;
-              return (
-                <g
-                  key={pt.id}
-                  transform={`translate(${pt.x}, ${pt.y})`}
-                  onClick={() => setSelectedPointId(isSelected ? null : pt.id)}
-                  className="cursor-pointer outline-none focus:outline-none"
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${pt.service} di ${pt.zoneName} (${pt.timeLabel})`}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedPointId(isSelected ? null : pt.id);
-                    }
-                  }}
-                >
-                  <circle
-                    r={18}
-                    pointerEvents="none"
-                    fill={
-                      pt.service === 'Food'
-                        ? 'url(#point-glow-food)'
-                        : 'url(#point-glow-spx)'
-                    }
-                  />
-                  {isSelected && (
-                    <circle
-                      r={9}
-                      fill="none"
-                      stroke="#EE4D2D"
-                      strokeWidth={1.5}
-                      strokeOpacity={0.75}
-                      pointerEvents="none"
-                    />
-                  )}
-                  <circle
-                    r={isSelected ? 6 : 4.5}
-                    fill={pt.service === 'Food' ? '#EE4D2D' : '#0F172A'}
-                    stroke="#FFFFFF"
-                    strokeWidth={1.6}
-                    className={
-                      pt.service === 'SPX'
-                        ? 'dark:fill-sky-400'
-                        : ''
-                    }
-                  />
-                </g>
-              );
-            })}
-          </g>
-        </svg>
-
-        {/* Interactive Point Detail Bar */}
-        {selectedPoint && (
-          <div className="border-t border-slate-200/80 bg-white/95 px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900/95">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-slate-900 dark:text-zinc-100">
-                {selectedPoint.service === 'Food' ? 'ShopeeFood' : 'SPX Instant'} ·{' '}
-                {selectedPoint.zoneName}
-              </span>
-              <span className="font-mono-num text-slate-500 dark:text-zinc-400">
-                {selectedPoint.timeLabel}
-              </span>
-            </div>
+      {/* Real Google Maps Heatmap Container */}
+      <div
+        data-testid="bogor-heatmap-map"
+        className="relative mt-3 h-[340px] w-full overflow-hidden rounded-xl border border-slate-300/90 bg-[#E8EAED] dark:border-zinc-800 dark:bg-[#1B232E] sm:h-[390px]"
+      >
+        {isMapError ? (
+          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+            <MapPin className="h-7 w-7 text-[#EA4335]" aria-hidden="true" />
+            <p className="mt-2 text-sm font-bold text-slate-800 dark:text-zinc-100">
+              Peta Heatmap Google Maps tidak dapat dimuat
+            </p>
+            <p className="mt-1 max-w-sm text-xs text-slate-600 dark:text-zinc-400">
+              {!hasMapsApiKey
+                ? 'Kunci Google Maps belum aktif di environment aplikasi.'
+                : 'Gagal terhubung ke Google Maps Platform.'}
+            </p>
           </div>
+        ) : (
+          <GoogleMap
+            id={HEATMAP_MAP_ID}
+            mapId="DEMO_MAP_ID"
+            defaultCenter={BOGOR_HEATMAP_CENTER}
+            defaultZoom={13}
+            colorScheme={isDarkMode ? ColorScheme.DARK : ColorScheme.LIGHT}
+            gestureHandling="greedy"
+            disableDefaultUI={true}
+            scaleControl={true}
+            zoomControl={true}
+            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+            style={{ width: '100%', height: '100%' }}
+            onClick={() => {
+              setSelectedPoint(null);
+              setInfoAnchor(null);
+            }}
+          >
+            <HeatCirclesLayer points={plottedPoints} />
+
+            {plottedPoints.map((pt) => (
+              <OrderPointMarker
+                key={pt.id}
+                pt={pt}
+                isSelected={selectedPoint?.id === pt.id}
+                onSelect={handleSelectPoint}
+              />
+            ))}
+
+            {selectedPoint && infoAnchor && (
+              <InfoWindow
+                anchor={infoAnchor}
+                maxWidth={210}
+                onCloseClick={() => {
+                  setSelectedPoint(null);
+                  setInfoAnchor(null);
+                }}
+              >
+                <div className="text-slate-900">
+                  <p className="text-xs font-bold">
+                    {selectedPoint.service === 'Food' ? 'ShopeeFood' : 'SPX Instant'} ·{' '}
+                    {selectedPoint.zoneName}
+                  </p>
+                  <p className="font-mono-num mt-0.5 text-[11px] text-slate-600">
+                    {selectedPoint.timeLabel}
+                  </p>
+                </div>
+              </InfoWindow>
+            )}
+          </GoogleMap>
         )}
       </div>
 
-      {/* Empty GPS Notice & Outside Bounds Notice */}
       {!showPreview && plottedPoints.length === 0 && (
         <div className="mt-3 flex items-start gap-2 rounded-xl bg-slate-100/80 p-3 text-xs text-slate-600 dark:bg-zinc-800/60 dark:text-zinc-300">
           <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#EE4D2D]" aria-hidden="true" />
@@ -481,15 +418,14 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
         </div>
       )}
 
-      {/* Legend Bar */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-[11px] font-medium text-slate-500 dark:border-zinc-800 dark:text-zinc-400">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#EE4D2D]" aria-hidden="true" />
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#EA4335]" aria-hidden="true" />
             <span>Food</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-900 dark:bg-sky-400" aria-hidden="true" />
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#1A73E8]" aria-hidden="true" />
             <span>SPX</span>
           </span>
         </div>
@@ -497,16 +433,8 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
         <div className="flex items-center gap-1.5" aria-label="Skala intensitas panas">
           <span>Sepi</span>
           <div className="flex h-2 w-20 overflow-hidden rounded-full">
-            {[0.1, 0.35, 0.6, 0.85, 1].map((t, i) => (
-              <span
-                key={i}
-                className="h-full flex-1"
-                style={{
-                  backgroundColor: colorScale(
-                    (colorScale.domain()[1] || 1) * t
-                  ),
-                }}
-              />
+            {['#FDE047', '#FDBA74', '#FB923C', '#F97316', '#EA4335'].map((hex, i) => (
+              <span key={i} className="h-full flex-1" style={{ backgroundColor: hex }} />
             ))}
           </div>
           <span>Padat</span>

@@ -7,21 +7,26 @@ import {
   evaluateSpotHotspots,
   formatDistanceLabel,
   getGpsSignalQuality,
-  getTwoHourSlotContext,
+  getRealtimeHourContext,
+  getSpotActiveWindowLabel,
 } from './radarHotspotLogic.ts';
 
-test('getTwoHourSlotContext resolves 2-hour WIB block and countdown accurately', () => {
-  // 2026-12-08T15:15:00Z == 22:15:00 WIB (slot 11: 22:00 - 00:00 WIB)
-  const sampleDate = new Date('2026-12-08T15:15:00.000Z');
-  const slot = getTwoHourSlotContext(sampleDate);
+test('getRealtimeHourContext resolves exact current WIB hour and active period label', () => {
+  // 2026-12-08T11:25:00Z == 18:25:00 WIB (Puncak Makan Malam)
+  const sampleDate = new Date('2026-12-08T11:25:00.000Z');
+  const ctx = getRealtimeHourContext(sampleDate);
 
-  assert.equal(slot.slotIndex, 11);
-  assert.equal(slot.startHour, 22);
-  assert.equal(slot.endHour, 0);
-  assert.equal(slot.slotLabel, '22:00 – 00:00 WIB');
-  assert.equal(slot.lastUpdatedLabel, '22:00 WIB');
-  assert.equal(slot.secondsUntilNextUpdate, 6300); // 1h 45m = 6300s
-  assert.equal(slot.countdownLabel, '01:45:00');
+  assert.equal(ctx.hour, 18);
+  assert.equal(ctx.minute, 25);
+  assert.equal(ctx.currentHourLabel, '18:00 – 19:00 WIB');
+  assert.equal(ctx.currentTimeLabel, '18:25 WIB');
+  assert.equal(ctx.periodLabel, 'Puncak Makan Malam');
+});
+
+test('getSpotActiveWindowLabel computes contiguous peak hours around current time', () => {
+  const kreteg = BOGOR_CIOMAS_SPOTS.find((s) => s.id === 'kreteg-ciomas')!;
+  const label = getSpotActiveWindowLabel(kreteg, 18);
+  assert.equal(label, '16:00 – 00:00 WIB');
 });
 
 test('calculateHaversineKm calculates realistic Bogor road corridor distances', () => {
@@ -34,8 +39,8 @@ test('calculateHaversineKm calculates realistic Bogor road corridor distances', 
   assert.equal(formatDistanceLabel(1.68), '1.7 km');
 });
 
-test('evaluateSpotHotspots boosts accuracy with logged GPS orders in the active 2-hour slot', () => {
-  // 20:30 WIB = slot 10 (20:00 - 22:00 WIB) -> 13:30 UTC
+test('evaluateSpotHotspots prioritizes recent realtime logged GPS orders at exact current hour', () => {
+  // 20:30 WIB -> 13:30 UTC
   const now = new Date('2026-12-08T13:30:00.000Z');
   const kreteg = BOGOR_CIOMAS_SPOTS.find((s) => s.id === 'kreteg-ciomas')!;
 
@@ -80,7 +85,8 @@ test('evaluateSpotHotspots boosts accuracy with logged GPS orders in the active 
     datePhase: 'Tanggal Muda / Promo',
   });
 
-  assert.equal(boosted[0].validatedOrdersInSlot, 2);
+  assert.equal(boosted[0].isActiveNow, true);
+  assert.equal(boosted[0].recentOrdersIn90m, 2);
   assert.ok(boosted[0].accuracyPercent > baseline[0].accuracyPercent);
   assert.equal(boosted[0].accuracyTier, 'Tinggi');
   assert.ok(boosted[0].distanceKm !== null && boosted[0].distanceKm < 0.3);

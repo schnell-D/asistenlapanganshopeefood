@@ -195,6 +195,8 @@ export function analyzeOrderPatterns(
 
 export interface DailyProfitSummary {
   totalExpenses: number;
+  tripNetProfit: number;
+  yesterdayIncentive: number;
   netProfit: number;
   progressPercent: number;
   remainingToTarget: number;
@@ -205,16 +207,59 @@ export function calculateDailyNetProfit(finance: DailyFinance): DailyProfitSumma
     Math.max(0, finance.fuelCost) +
     Math.max(0, finance.foodCost) +
     Math.max(0, finance.parkingCost);
-  const netProfit = Math.round(finance.grossIncome - totalExpenses);
+  const yesterdayIncentive = Math.max(0, finance.yesterdayIncentive ?? 0);
+  const tripNetProfit = Math.round(finance.grossIncome - totalExpenses);
+  const netProfit = Math.round(tripNetProfit + yesterdayIncentive);
   const target = Math.max(1, finance.dailyTarget);
   const progressPercent = Math.max(0, Math.min(100, Math.round((netProfit / target) * 100)));
   const remainingToTarget = Math.max(0, target - netProfit);
 
   return {
     totalExpenses,
+    tripNetProfit,
+    yesterdayIncentive,
     netProfit,
     progressPercent,
     remainingToTarget,
+  };
+}
+
+export interface YesterdayIncentiveEstimate {
+  tierName: string;
+  estimatedAmount: number;
+  nextTierHint: string;
+}
+
+export function estimateYesterdayIncentiveFromTrips(
+  completedOrdersYesterday: number,
+  bonusPerExtraOrder = 2500
+): YesterdayIncentiveEstimate {
+  const count = Math.max(0, Math.floor(completedOrdersYesterday));
+  if (count < 8) {
+    return {
+      tierName: 'Belum Tembus Skema Minimum',
+      estimatedAmount: 0,
+      nextTierHint: `Kurang ${8 - count} trip lagi untuk tembus skema dasar (8 trip).`,
+    };
+  }
+  if (count < 12) {
+    return {
+      tierName: 'Tier 1 (8–11 Trip Kemarin)',
+      estimatedAmount: 15000 + (count - 8) * Math.round(bonusPerExtraOrder * 0.5),
+      nextTierHint: `${12 - count} trip lagi menuju Tier 2 (12 trip).`,
+    };
+  }
+  if (count < 16) {
+    return {
+      tierName: 'Tier 2 (12–15 Trip Kemarin)',
+      estimatedAmount: 30000 + (count - 12) * bonusPerExtraOrder,
+      nextTierHint: `${16 - count} trip lagi menuju Tier 3 (16 trip).`,
+    };
+  }
+  return {
+    tierName: 'Tier 3 Gacor (16+ Trip Kemarin)',
+    estimatedAmount: 50000 + (count - 16) * bonusPerExtraOrder,
+    nextTierHint: 'Skema puncak tercapai; bonus cair ke dompet hari ini.',
   };
 }
 
@@ -299,11 +344,12 @@ export function generateCsvReport(params: {
 
   const lines: string[] = [];
   lines.push('RINGKASAN KEUANGAN HARIAN');
-  lines.push('Tanggal,Pendapatan Kotor,Bensin,Makan/Kopi,Parkir,Laba Bersih,Target Harian,Uang Tunai COD,Saldo Deposit');
+  lines.push('Tanggal,Pendapatan Kotor,Insentif Kemarin Cair Hari Ini,Bensin,Makan/Kopi,Parkir,Laba Bersih + Insentif,Target Harian,Uang Tunai COD,Saldo Deposit');
   lines.push(
     [
       finance.dateKey,
       finance.grossIncome,
+      profit.yesterdayIncentive,
       finance.fuelCost,
       finance.foodCost,
       finance.parkingCost,

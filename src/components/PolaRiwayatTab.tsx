@@ -7,16 +7,21 @@ import {
   getWibClockContext,
 } from '../utils/fieldLogic';
 import { OrderHeatmapCard } from './OrderHeatmapCard';
+import { WeeklyHotspotSummaryCard } from './WeeklyHotspotSummaryCard';
 
 interface PolaRiwayatTabProps {
   orders: OrderLog[];
   todayDateKey: string;
+  isDarkMode: boolean;
+  hasMapsApiKey: boolean;
   onDeleteOrder: (id: string) => void;
 }
 
 export const PolaRiwayatTab: React.FC<PolaRiwayatTabProps> = ({
   orders,
   todayDateKey,
+  isDarkMode,
+  hasMapsApiKey,
   onDeleteOrder,
 }) => {
   const summary = analyzeOrderPatterns(orders, todayDateKey);
@@ -108,9 +113,14 @@ export const PolaRiwayatTab: React.FC<PolaRiwayatTabProps> = ({
         </div>
       </section>
 
-      {/* 2. D3.js Bogor Order Intensity Heatmap (2nd on mobile, Right Column spanning 2 rows on desktop) */}
+      {/* 2. Google Maps Order Intensity Heatmap (2nd on mobile, Right Column spanning 2 rows on desktop) */}
       <div className="order-2 lg:order-none lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2">
-        <OrderHeatmapCard orders={orders} todayDateKey={todayDateKey} />
+        <OrderHeatmapCard
+          orders={orders}
+          todayDateKey={todayDateKey}
+          isDarkMode={isDarkMode}
+          hasMapsApiKey={hasMapsApiKey}
+        />
       </div>
 
       {/* 3. Daftar Riwayat Order Masuk (3rd on mobile, Bottom-Left on desktop) */}
@@ -216,6 +226,11 @@ export const PolaRiwayatTab: React.FC<PolaRiwayatTabProps> = ({
           </ul>
         )}
       </section>
+
+      {/* 4. Rangkuman Titik Ramai Seminggu (Full-width bottom summary) */}
+      <div className="order-4 lg:order-none lg:col-span-12">
+        <WeeklyHotspotSummaryCard orders={orders} todayDateKey={todayDateKey} />
+      </div>
     </div>
   );
 };

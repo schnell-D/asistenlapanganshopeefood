@@ -15,15 +15,13 @@ export interface GeoCoords {
 export type AccuracyTier = 'Tinggi' | 'Sedang' | 'Rendah';
 export type HotnessLevel = 'Sangat Ramai' | 'Ramai' | 'Sedang';
 
-export interface TwoHourSlotInfo {
-  slotIndex: number;
-  slotKey: string;
-  startHour: number;
-  endHour: number;
-  slotLabel: string;
-  lastUpdatedLabel: string;
-  secondsUntilNextUpdate: number;
-  countdownLabel: string;
+export interface RealtimeHourContext {
+  hour: number;
+  minute: number;
+  hourKey: string;
+  currentHourLabel: string;
+  currentTimeLabel: string;
+  periodLabel: string;
 }
 
 export interface SpotHotspotStatus {
@@ -33,7 +31,9 @@ export interface SpotHotspotStatus {
   hotnessLevel: HotnessLevel;
   accuracyPercent: number;
   accuracyTier: AccuracyTier;
-  isPeakTwoHour: boolean;
+  isActiveNow: boolean;
+  activeHourWindowLabel: string;
+  recentOrdersIn90m: number;
   validatedOrdersInSlot: number;
   nearbyOrdersTotal: number;
   distanceKm: number | null;
@@ -79,6 +79,7 @@ export interface OrderLog {
 export interface DailyFinance {
   dateKey: string;
   grossIncome: number;
+  yesterdayIncentive?: number;
   fuelCost: number;
   foodCost: number;
   parkingCost: number;
@@ -90,6 +91,7 @@ export interface DailyFinance {
 export interface DailyFinanceHistoryEntry {
   dateKey: string;
   grossIncome: number;
+  yesterdayIncentive?: number;
   totalExpenses: number;
   netProfit: number;
   dailyTarget: number;

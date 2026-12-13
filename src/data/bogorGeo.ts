@@ -8,6 +8,8 @@ export interface BogorZoneFeatureProperties {
 export interface BogorCorridorFeatureProperties {
   id: string;
   name: string;
+  roadTier: 'highway' | 'arterial';
+  roadLabel?: string;
 }
 
 export interface BogorLandmark {
@@ -233,7 +235,12 @@ export const BOGOR_CORRIDORS_GEOJSON = {
   features: [
     {
       type: 'Feature' as const,
-      properties: { id: 'pajajaran', name: 'Koridor Pajajaran' },
+      properties: {
+        id: 'pajajaran',
+        name: 'Koridor Pajajaran',
+        roadTier: 'highway' as const,
+        roadLabel: 'Jl. Pajajaran',
+      },
       geometry: {
         type: 'LineString' as const,
         coordinates: [
@@ -246,7 +253,12 @@ export const BOGOR_CORRIDORS_GEOJSON = {
     },
     {
       type: 'Feature' as const,
-      properties: { id: 'ciomas-line', name: 'Poros Merdeka - Gunung Batu - Ciomas' },
+      properties: {
+        id: 'ciomas-line',
+        name: 'Poros Merdeka - Gunung Batu - Ciomas',
+        roadTier: 'highway' as const,
+        roadLabel: 'Jl. Raya Ciomas',
+      },
       geometry: {
         type: 'LineString' as const,
         coordinates: [
@@ -260,7 +272,12 @@ export const BOGOR_CORRIDORS_GEOJSON = {
     },
     {
       type: 'Feature' as const,
-      properties: { id: 'pemuda-laladon', name: 'Air Mancur - Yasmin - Laladon' },
+      properties: {
+        id: 'pemuda-laladon',
+        name: 'Air Mancur - Yasmin - Laladon',
+        roadTier: 'highway' as const,
+        roadLabel: 'Jl. Sholeh Iskandar',
+      },
       geometry: {
         type: 'LineString' as const,
         coordinates: [
@@ -273,13 +290,69 @@ export const BOGOR_CORRIDORS_GEOJSON = {
     },
     {
       type: 'Feature' as const,
-      properties: { id: 'suryakencana', name: 'Suryakencana - Empang' },
+      properties: {
+        id: 'suryakencana',
+        name: 'Suryakencana - Empang',
+        roadTier: 'arterial' as const,
+        roadLabel: 'Jl. Suryakencana',
+      },
       geometry: {
         type: 'LineString' as const,
         coordinates: [
           [106.799, -6.600],
           [106.800, -6.607],
           [106.784, -6.608],
+        ],
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: {
+        id: 'ciomas-ciapus',
+        name: 'Kreteg - Pasar Ciomas - Ciapus',
+        roadTier: 'arterial' as const,
+        roadLabel: 'Jl. Ciapus',
+      },
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: [
+          [106.762, -6.598],
+          [106.765, -6.606],
+          [106.764, -6.620],
+        ],
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: {
+        id: 'laladon-ciomas',
+        name: 'Laladon - Pagelaran - Vila Ciomas',
+        roadTier: 'arterial' as const,
+        roadLabel: 'Jl. Pagelaran',
+      },
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: [
+          [106.754, -6.578],
+          [106.755, -6.591],
+          [106.753, -6.600],
+          [106.752, -6.614],
+        ],
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: {
+        id: 'pancasan-gn-batu',
+        name: 'Empang - Pancasan - Gunung Batu',
+        roadTier: 'arterial' as const,
+      },
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: [
+          [106.784, -6.608],
+          [106.780, -6.605],
+          [106.774, -6.597],
         ],
       },
     },

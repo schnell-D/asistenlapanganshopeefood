@@ -6,6 +6,7 @@ import {
   buildMapsDirectionsUrl,
   buildMapsFacilitySearchUrl,
   calculateDailyNetProfit,
+  estimateYesterdayIncentiveFromTrips,
   evaluateTripEfficiency,
   filterAndSortSpots,
   formatRupiah,
@@ -87,10 +88,11 @@ test('analyzeOrderPatterns counts daily totals, Food vs SPX split, and peak 2-ho
   assert.equal(summary.peakHourCount, 3);
 });
 
-test('calculateDailyNetProfit computes net profit, expenses, and target progress', () => {
+test('calculateDailyNetProfit computes net profit, yesterday incentive payout, expenses, and target progress', () => {
   const res = calculateDailyNetProfit({
     dateKey: '2026-04-06',
     grossIncome: 185000,
+    yesterdayIncentive: 25000,
     fuelCost: 20000,
     foodCost: 15000,
     parkingCost: 5000,
@@ -99,9 +101,18 @@ test('calculateDailyNetProfit computes net profit, expenses, and target progress
     codDeposit: 50000,
   });
   assert.equal(res.totalExpenses, 40000);
-  assert.equal(res.netProfit, 145000);
-  assert.equal(res.progressPercent, 97);
-  assert.equal(res.remainingToTarget, 5000);
+  assert.equal(res.tripNetProfit, 145000);
+  assert.equal(res.yesterdayIncentive, 25000);
+  assert.equal(res.netProfit, 170000);
+  assert.equal(res.progressPercent, 100);
+  assert.equal(res.remainingToTarget, 0);
+
+  const tier0 = estimateYesterdayIncentiveFromTrips(5);
+  assert.equal(tier0.estimatedAmount, 0);
+  const tier2 = estimateYesterdayIncentiveFromTrips(13, 2500);
+  assert.equal(tier2.estimatedAmount, 32500);
+  const tier3 = estimateYesterdayIncentiveFromTrips(18, 2500);
+  assert.equal(tier3.estimatedAmount, 55000);
 });
 
 test('evaluateTripEfficiency computes matic 115cc fuel cost (42 km/L @ Rp10.000) and status', () => {

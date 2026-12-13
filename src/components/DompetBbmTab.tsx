@@ -4,6 +4,7 @@ import {
   Banknote,
   Calculator,
   CheckCircle2,
+  Coins,
   Fuel,
   MinusCircle,
   Target,
@@ -12,6 +13,7 @@ import {
 import type { DailyFinance, DailyFinanceHistoryEntry } from '../types/field';
 import {
   calculateDailyNetProfit,
+  estimateYesterdayIncentiveFromTrips,
   evaluateTripEfficiency,
   formatRupiah,
 } from '../utils/fieldLogic';
@@ -45,7 +47,16 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
   const [parkingRaw, setParkingRaw] = useState('2000');
   const [isEditingTarget, setIsEditingTarget] = useState(false);
 
+  // Yesterday Incentive Estimator State
+  const [showIncentiveCalc, setShowIncentiveCalc] = useState(false);
+  const [yesterdayTripsRaw, setYesterdayTripsRaw] = useState('12');
+  const [extraPerTripRaw, setExtraPerTripRaw] = useState('2500');
+
   const profit = calculateDailyNetProfit(finance);
+  const incentiveEstimate = estimateYesterdayIncentiveFromTrips(
+    parseNumericInput(yesterdayTripsRaw),
+    parseNumericInput(extraPerTripRaw)
+  );
   const tripEval = evaluateTripEfficiency({
     distanceKm: parseDecimalInput(distanceRaw),
     fare: parseNumericInput(fareRaw),
@@ -105,7 +116,7 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-                Laba Bersih Dibawa Pulang
+                Total Dibawa Pulang Hari Ini
               </p>
               <p
                 data-testid="net-profit-value"
@@ -143,10 +154,17 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
           </div>
 
           <p className="mt-2 text-xs font-medium text-slate-600 dark:text-zinc-400">
+            Laba trip: <span className="font-mono-num font-semibold text-slate-800 dark:text-zinc-200">{formatRupiah(profit.tripNetProfit)}</span>
+            {' · '}Insentif kemarin:{' '}
+            <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
+              +{formatRupiah(profit.yesterdayIncentive)}
+            </span>
+            {' · '}Keluar: <span className="font-mono-num">{formatRupiah(profit.totalExpenses)}</span>
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
             {profit.remainingToTarget === 0
               ? 'Target harian tercapai! Tetap jaga keselamatan di jalan.'
               : `Kurang ${formatRupiah(profit.remainingToTarget)} lagi untuk mencapai target harian.`}
-            {' · '}Total keluar: <span className="font-mono-num">{formatRupiah(profit.totalExpenses)}</span>
           </p>
 
           {isEditingTarget && (
@@ -253,6 +271,132 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
               className="font-mono-num mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
             />
           </div>
+        </div>
+
+        {/* Insentif Kemarin (Cair Hari Ini) */}
+        <div className="mt-5 border-t border-slate-100 pt-4 dark:border-zinc-800">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Coins className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                Insentif Hari Kemarin (Cair Hari Ini)
+              </h3>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-incentive-calc-btn"
+              onClick={() => setShowIncentiveCalc((v) => !v)}
+              aria-expanded={showIncentiveCalc}
+              className="inline-flex min-h-[34px] items-center rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              {showIncentiveCalc ? 'Tutup Hitungan' : 'Hitung dari Trip Kemarin'}
+            </button>
+          </div>
+
+          <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+            Insentif hasil kerja kemarin dibayarkan hari setelahnya (hari ini) dan otomatis masuk total uang dibawa pulang.
+          </p>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <div className="min-w-[170px] flex-1">
+              <label htmlFor="yesterday-incentive-input" className="sr-only">
+                Nominal Insentif Kemarin Cair Hari Ini (Rp)
+              </label>
+              <input
+                id="yesterday-incentive-input"
+                type="text"
+                inputMode="numeric"
+                value={(finance.yesterdayIncentive ?? 0) === 0 ? '' : String(finance.yesterdayIncentive)}
+                onChange={(e) =>
+                  onUpdateFinance({ yesterdayIncentive: parseNumericInput(e.target.value) })
+                }
+                placeholder="Nominal cair hari ini (Rp)"
+                className="font-mono-num min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base font-semibold text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {[15000, 30000, 50000].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => onUpdateFinance({ yesterdayIncentive: preset })}
+                  className="font-mono-num min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 active:scale-[0.97] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                >
+                  +{preset / 1000}rb
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {showIncentiveCalc && (
+            <div
+              data-testid="incentive-calculator-panel"
+              className="mt-3 rounded-xl bg-slate-100/80 p-3.5 dark:bg-zinc-800/60"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="yesterday-trips-input"
+                    className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+                  >
+                    Jumlah Trip Selesai Kemarin
+                  </label>
+                  <input
+                    id="yesterday-trips-input"
+                    type="text"
+                    inputMode="numeric"
+                    value={yesterdayTripsRaw}
+                    onChange={(e) => setYesterdayTripsRaw(e.target.value)}
+                    placeholder="12"
+                    className="font-mono-num mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="yesterday-bonus-extra-input"
+                    className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+                  >
+                    Bonus Ekstra / Trip Lanjutan (Rp)
+                  </label>
+                  <input
+                    id="yesterday-bonus-extra-input"
+                    type="text"
+                    inputMode="numeric"
+                    value={extraPerTripRaw}
+                    onChange={(e) => setExtraPerTripRaw(e.target.value)}
+                    placeholder="2500"
+                    className="font-mono-num mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5 dark:border-zinc-700">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-zinc-100">
+                    {incentiveEstimate.tierName} ·{' '}
+                    <span className="font-mono-num text-emerald-700 dark:text-emerald-400">
+                      {formatRupiah(incentiveEstimate.estimatedAmount)}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    {incentiveEstimate.nextTierHint}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="apply-incentive-estimate-btn"
+                  onClick={() =>
+                    onUpdateFinance({ yesterdayIncentive: incentiveEstimate.estimatedAmount })
+                  }
+                  className="inline-flex min-h-[38px] items-center rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-700 active:scale-[0.98]"
+                >
+                  Pakai Estimasi Ini
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Catatan Modal COD */}
