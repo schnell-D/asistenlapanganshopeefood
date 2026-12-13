@@ -344,9 +344,16 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
             </p>
             <p className="mt-1 max-w-sm text-xs text-slate-600 dark:text-zinc-400">
               {!hasMapsApiKey
-                ? 'Kunci Google Maps belum aktif di environment aplikasi.'
+                ? 'Kunci Google Maps belum terbaca oleh browser. Tekan Muat Ulang untuk menyegarkan.'
                 : 'Gagal terhubung ke Google Maps Platform.'}
             </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#1A73E8] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#1557B0]"
+            >
+              <span>Muat Ulang Peta</span>
+            </button>
           </div>
         ) : (
           <GoogleMap

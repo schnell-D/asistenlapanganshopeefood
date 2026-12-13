@@ -770,9 +770,17 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
             </p>
             <p className="mt-1 max-w-sm text-xs text-slate-600 dark:text-zinc-400">
               {!hasMapsApiKey
-                ? 'Kunci Google Maps belum aktif di environment aplikasi.'
+                ? 'Kunci Google Maps belum terbaca oleh browser. Tekan Muat Ulang untuk menyegarkan environment.'
                 : 'Gagal terhubung ke layanan Google Maps Platform. Pastikan koneksi internet aktif atau kuota kunci mencukupi.'}
             </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#1A73E8] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#1557B0]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Muat Ulang Peta</span>
+            </button>
           </div>
         ) : (
           <GoogleMap

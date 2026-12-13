@@ -15,4 +15,12 @@ console.error = (...args: unknown[]) => {
   }
 };
 
+if (import.meta.env.DEV && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then((regs) => {
+    regs.forEach((reg) => {
+      void reg.unregister();
+    });
+  });
+}
+
 createRoot(document.getElementById('root')!).render(<App />);

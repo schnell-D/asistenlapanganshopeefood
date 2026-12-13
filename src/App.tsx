@@ -45,7 +45,7 @@ import { DompetBbmTab } from './components/DompetBbmTab';
 import { UtilitasTab } from './components/UtilitasTab';
 
 const GOOGLE_MAPS_API_KEY =
-  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
+  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
 
 function makeId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
