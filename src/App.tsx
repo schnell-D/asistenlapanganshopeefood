@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import { AnimatePresence, motion } from 'motion/react';
 import { BOGOR_CIOMAS_SPOTS } from './data/bogorSpots';
 import type {
   AppSettings,
+  ChatMessage,
   DailyFinance,
   DailyFinanceHistoryEntry,
   GeoCoords,
+  OrderEvalMode,
   OrderLog,
   PersonalSpot,
+  PopupEvaluationDecision,
+  PopupEvaluationRecord,
+  PopupExtractionData,
   RestoNote,
+  RestoreMode,
   ServiceType,
   TabId,
 } from './types/field';
@@ -21,9 +26,21 @@ import {
 import { createStructuredOrder, migrateLegacyOrders } from './utils/homeDashboardLogic';
 import { compressScreenshotForGemini } from './utils/imageResize';
 import {
+  parsePopupScreenshotWithGemini,
   parseScreenshotWithGemini,
   resolveGeminiApiKey,
 } from './utils/geminiScreenshotService';
+import {
+  matchPopupEvaluationsWithImportedTrips,
+  type PopupEvaluationComputed,
+} from './utils/orderEvalLogic';
+import {
+  buildAppBackupPayload,
+  mergeBackupData,
+  parseAndSummarizeBackup,
+  shouldShowBackupReminder,
+  type ParsedBackupBundle,
+} from './utils/backupLogic';
 import {
   applyConfirmedCandidatesToTrips,
   evaluateCandidatesAgainstExisting,
@@ -36,15 +53,20 @@ import {
 import {
   createDefaultFinance,
   getCurrentPositionPassive,
+  getInitialChatMessages,
   getInitialDarkMode,
   getInitialFinance,
   getInitialFinanceHistory,
+  getInitialLastBackupAt,
   getInitialModes,
   getInitialOrders,
   getInitialPersonalSpots,
+  getInitialPopupEvaluations,
   getInitialRestoNotes,
   getInitialSettings,
+  saveChatMessages,
   saveDarkModePreference,
+  saveLastBackupAt,
   saveToStorage,
   upsertFinanceHistoryEntry,
   watchPositionPassive,
@@ -59,15 +81,18 @@ import { PolaRiwayatTab } from './components/PolaRiwayatTab';
 import { DompetBbmTab } from './components/DompetBbmTab';
 import { HistoriTab } from './components/HistoriTab';
 import { PengaturanTab } from './components/PengaturanTab';
-import { PlaceholderScreen } from './components/PlaceholderScreen';
+import { StatistikTab } from './components/StatistikTab';
+import { ChatAsistenTab } from './components/ChatAsistenTab';
 import {
   ScreenshotConfirmModal,
   type ImportModalState,
 } from './components/ScreenshotConfirmModal';
+import {
+  OrderEvalModal,
+  type OrderEvalModalState,
+} from './components/OrderEvalModal';
+import { RestoreConfirmModal } from './components/RestoreConfirmModal';
 import { UtilitasTab } from './components/UtilitasTab';
-
-const GOOGLE_MAPS_API_KEY =
-  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
 
 function makeId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -88,6 +113,9 @@ export default function App() {
 
   const [settings, setSettings] = useState<AppSettings>(() => getInitialSettings());
   const [orders, setOrders] = useState<OrderLog[]>(() => getInitialOrders(getInitialSettings()));
+  const [popupEvaluations, setPopupEvaluations] = useState<PopupEvaluationRecord[]>(() =>
+    getInitialPopupEvaluations()
+  );
   const [personalSpots, setPersonalSpots] = useState<PersonalSpot[]>(() =>
     getInitialPersonalSpots()
   );
@@ -109,21 +137,39 @@ export default function App() {
   const [hotspotCheckAt, setHotspotCheckAt] = useState<Date>(() => new Date());
   const [isLogging, setIsLogging] = useState<ServiceType | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [hasMapsQuotaError, setHasMapsQuotaError] = useState<boolean>(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
+    getInitialChatMessages()
+  );
   const [importModal, setImportModal] = useState<ImportModalState>({ status: 'closed' });
+  const [orderEvalModal, setOrderEvalModal] = useState<OrderEvalModalState>({
+    status: 'closed',
+  });
+  const [lastBackupAt, setLastBackupAt] = useState<number | null>(() =>
+    getInitialLastBackupAt()
+  );
+  const [pendingRestore, setPendingRestore] = useState<{
+    bundle: ParsedBackupBundle;
+    fileName: string;
+  } | null>(null);
   const activeGeminiKey = useMemo(() => resolveGeminiApiKey(settings), [settings]);
+  const structuredTrips = useMemo(
+    () => migrateLegacyOrders(orders, settings).orders,
+    [orders, settings]
+  );
 
   const realtimeHour = useMemo(() => getRealtimeHourContext(now), [now]);
   const minuteBucketKey = `${clock.dateKey}-${realtimeHour.hour}-${realtimeHour.minute}`;
+  const backupReminder = useMemo(
+    () =>
+      shouldShowBackupReminder({
+        lastBackupAt,
+        orders,
+        popupEvaluations,
+        nowMs: now.getTime(),
+      }),
+    [lastBackupAt, orders, popupEvaluations, minuteBucketKey]
+  );
   const lastMinuteBucketRef = useRef<string>(minuteBucketKey);
-
-  useEffect(() => {
-    const handleQuotaExceeded = () => {
-      setHasMapsQuotaError(true);
-    };
-    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
-  }, []);
 
   // Real-time 1s WIB clock tick
   useEffect(() => {
@@ -181,6 +227,10 @@ export default function App() {
   }, [orders]);
 
   useEffect(() => {
+    saveToStorage('popupEvaluations', popupEvaluations);
+  }, [popupEvaluations]);
+
+  useEffect(() => {
     saveToStorage('personalSpots', personalSpots);
   }, [personalSpots]);
 
@@ -196,6 +246,10 @@ export default function App() {
       return updated;
     });
   }, [finance]);
+
+  useEffect(() => {
+    saveChatMessages(chatMessages);
+  }, [chatMessages]);
 
   const showToast = useCallback((text: string) => {
     setToast({ id: Date.now(), text });
@@ -377,7 +431,12 @@ export default function App() {
   };
 
   const handleExportCsv = () => {
-    const csvContent = generateCsvReport({ orders, finance });
+    const csvContent = generateCsvReport({
+      orders,
+      finance,
+      popupEvaluations,
+      settings,
+    });
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -491,6 +550,91 @@ export default function App() {
     });
   };
 
+  const handleEvaluatePopupOrder = async (file: File) => {
+    if (!activeGeminiKey) {
+      setOrderEvalModal({ status: 'missing-key' });
+      return;
+    }
+
+    const startedAt =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
+    setOrderEvalModal({
+      status: 'processing',
+      fileName: file.name,
+    });
+
+    try {
+      const resizedPayload = await compressScreenshotForGemini(file, {
+        maxWidth: 700,
+        quality: 0.75,
+      });
+      const result = await parsePopupScreenshotWithGemini({
+        payload: resizedPayload,
+        apiKey: activeGeminiKey,
+      });
+      const totalElapsedMs = Math.max(
+        result.durationMs,
+        Math.round(
+          (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+            startedAt
+        )
+      );
+      setOrderEvalModal({
+        status: 'result',
+        popup: result.popup,
+        mode: 'baru',
+        durationMs: totalElapsedMs,
+      });
+    } catch (err) {
+      setOrderEvalModal({ status: 'closed' });
+      const msg =
+        err instanceof Error ? err.message : `Gagal membaca popup "${file.name}".`;
+      showToast(msg);
+    }
+  };
+
+  const handleChangeOrderEvalMode = (mode: OrderEvalMode) => {
+    setOrderEvalModal((prev) =>
+      prev.status === 'result' ? { ...prev, mode } : prev
+    );
+  };
+
+  const handleUpdateOrderEvalPopup = (nextPopup: PopupExtractionData) => {
+    setOrderEvalModal((prev) =>
+      prev.status === 'result' ? { ...prev, popup: nextPopup } : prev
+    );
+  };
+
+  const handleDecidePopupOrder = (
+    decision: PopupEvaluationDecision,
+    computed: PopupEvaluationComputed
+  ) => {
+    const nowDate = new Date();
+    const nowClock = getWibClockContext(nowDate);
+    const record: PopupEvaluationRecord = {
+      id: makeId(),
+      tanggal: nowClock.dateKey,
+      jam: nowClock.shortTime,
+      timestamp: nowDate.getTime(),
+      resto: computed.restoDisplay,
+      restos: computed.restos,
+      tarif: computed.tarif ?? 0,
+      tip: computed.tip,
+      label: computed.label,
+      estimasiMenit: computed.estimasiMenit,
+      rpPerJam: computed.rpPerJam,
+      mode: computed.mode,
+      keputusan: decision,
+      cod: computed.cod,
+      gabungan: computed.gabungan,
+    };
+    setPopupEvaluations((prev) => [record, ...prev]);
+    setOrderEvalModal({ status: 'closed' });
+    showToast(
+      `Keputusan ${decision} disimpan (${computed.label} · ${computed.estimasiMenit} mnt).`
+    );
+  };
+
   const handleSaveConfirmedImports = () => {
     if (importModal.status !== 'confirm') return;
     const currentTrips = migrateLegacyOrders(orders, settings).orders;
@@ -499,34 +643,126 @@ export default function App() {
       currentTrips,
       settings
     );
+    const matchRes = matchPopupEvaluationsWithImportedTrips(
+      result.nextTrips,
+      popupEvaluations
+    );
     setOrders(result.nextTrips);
+    if (matchRes.matchedCount > 0) {
+      setPopupEvaluations(matchRes.evaluations);
+    }
     setImportModal({ status: 'closed' });
     showToast(
       `Tersimpan: ${result.addedCount} trip baru${
         result.updatedCount > 0 ? `, ${result.updatedCount} Riwayat dilengkapi` : ''
+      }${
+        matchRes.matchedCount > 0
+          ? `, ${matchRes.matchedCount} estimasi dicocokkan`
+          : ''
       }${result.skippedCount > 0 ? ` (${result.skippedCount} dilewati)` : ''}.`
     );
   };
 
-  const appShell = (
-    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-[#111111] dark:text-white">
-      {hasMapsQuotaError && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
+  const handleDownloadBackup = () => {
+    const backupNow = new Date();
+    const payload = buildAppBackupPayload({
+      orders,
+      popupEvaluations,
+      settings,
+      personalSpots,
+      restoNotes,
+      finance,
+      financeHistory,
+      modes: { rainMode, homeMode },
+      exportedDateKey: clock.dateKey,
+      now: backupNow,
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `asisten-shopeefood-backup-${clock.dateKey}.json`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
 
+    const ts = backupNow.getTime();
+    setLastBackupAt(ts);
+    saveLastBackupAt(ts);
+    showToast('Cadangan JSON diunduh (Gemini API Key tidak disertakan).');
+  };
+
+  const handleSelectRestoreFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const bundle = parseAndSummarizeBackup(text, settings);
+      setPendingRestore({ bundle, fileName: file.name });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal membaca file cadangan JSON.';
+      showToast(msg);
+    }
+  };
+
+  const handleConfirmRestore = (mode: RestoreMode) => {
+    if (!pendingRestore) return;
+    const outcome = mergeBackupData({
+      current: {
+        orders,
+        popupEvaluations,
+        settings,
+        personalSpots,
+        restoNotes,
+        finance,
+        financeHistory,
+        modes: { rainMode, homeMode },
+      },
+      incoming: pendingRestore.bundle,
+      mode,
+    });
+
+    setOrders(outcome.nextOrders);
+    setPopupEvaluations(outcome.nextEvaluations);
+    setSettings(outcome.nextSettings);
+    setPersonalSpots(outcome.nextPersonalSpots);
+    setRestoNotes(outcome.nextRestoNotes);
+    setFinanceHistory(outcome.nextFinanceHistory);
+
+    if (mode === 'replace') {
+      if (outcome.nextFinance) {
+        setFinance({
+          ...outcome.nextFinance,
+          dailyTarget: outcome.nextSettings.dailyTarget,
+        });
+      } else {
+        setFinance((prev) => ({
+          ...prev,
+          dailyTarget: outcome.nextSettings.dailyTarget,
+        }));
+      }
+      if (outcome.nextModes) {
+        setRainMode(Boolean(outcome.nextModes.rainMode));
+        setHomeMode(Boolean(outcome.nextModes.homeMode));
+      }
+    }
+
+    setPendingRestore(null);
+    if (mode === 'replace') {
+      showToast(
+        `Semua data dipulihkan (${outcome.addedTrips} trip, ${outcome.addedEvals} penilaian).`
+      );
+    } else {
+      showToast(
+        `Digabungkan: +${outcome.addedTrips} trip & +${outcome.addedEvals} penilaian (${outcome.skippedDuplicateTrips} duplikat dilewati).`
+      );
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-[#111111] dark:text-white">
       <TopCockpit
         clock={clock}
         rainMode={rainMode}
@@ -554,13 +790,16 @@ export default function App() {
             {activeTab === 'beranda' && (
               <BerandaTab
                 orders={orders}
+                popupEvaluations={popupEvaluations}
                 finance={finance}
                 settings={settings}
                 todayDateKey={clock.dateKey}
                 currentHourWib={clock.hour}
                 hasGeminiApiKey={Boolean(activeGeminiKey)}
+                backupReminder={backupReminder}
                 onNavigate={setActiveTab}
                 onImportScreenshots={handleImportScreenshots}
+                onEvaluatePopupOrder={handleEvaluatePopupOrder}
                 onMissingGeminiKey={() => setImportModal({ status: 'missing-key' })}
               />
             )}
@@ -579,7 +818,6 @@ export default function App() {
                 gpsMessage={gpsMessage}
                 realtimeHour={realtimeHour}
                 isDarkMode={isDarkMode}
-                hasMapsApiKey={Boolean(GOOGLE_MAPS_API_KEY)}
                 onToggleFollowGps={handleToggleFollowGps}
                 onRefreshGpsAndHotspots={handleRefreshGpsAndHotspots}
                 onAddPersonalSpot={handleAddPersonalSpot}
@@ -593,7 +831,6 @@ export default function App() {
                 orders={orders}
                 todayDateKey={clock.dateKey}
                 isDarkMode={isDarkMode}
-                hasMapsApiKey={Boolean(GOOGLE_MAPS_API_KEY)}
                 onDeleteOrder={handleDeleteOrder}
               />
             )}
@@ -610,6 +847,7 @@ export default function App() {
             {activeTab === 'histori' && (
               <HistoriTab
                 orders={orders}
+                popupEvaluations={popupEvaluations}
                 settings={settings}
                 todayDateKey={clock.dateKey}
                 onDeleteTrip={handleDeleteOrder}
@@ -618,16 +856,41 @@ export default function App() {
             )}
 
             {activeTab === 'statistik' && (
-              <PlaceholderScreen
-                title="Statistik"
+              <StatistikTab
+                orders={orders}
+                popupEvaluations={popupEvaluations}
+                settings={settings}
+                todayDateKey={clock.dateKey}
+                hasGeminiApiKey={Boolean(activeGeminiKey)}
+                onImportScreenshots={handleImportScreenshots}
+                onMissingGeminiKey={() => setImportModal({ status: 'missing-key' })}
                 onBackHome={() => setActiveTab('beranda')}
+              />
+            )}
+
+            {activeTab === 'chat' && (
+              <ChatAsistenTab
+                messages={chatMessages}
+                orders={orders}
+                popupEvaluations={popupEvaluations}
+                finance={finance}
+                settings={settings}
+                hotspots={hotspotEvaluations}
+                hasGeminiApiKey={Boolean(activeGeminiKey)}
+                onSaveMessages={setChatMessages}
+                onOpenSettings={() => setActiveTab('pengaturan')}
+                onBackHome={() => setActiveTab('beranda')}
+                onNotify={showToast}
               />
             )}
 
             {activeTab === 'pengaturan' && (
               <PengaturanTab
                 settings={settings}
+                lastBackupAt={lastBackupAt}
                 onUpdateSettings={handleUpdateSettings}
+                onDownloadBackup={handleDownloadBackup}
+                onSelectRestoreFile={handleSelectRestoreFile}
                 onOpenUtilitas={() => setActiveTab('utilitas')}
                 onBackHome={() => setActiveTab('beranda')}
                 onNotify={showToast}
@@ -668,23 +931,27 @@ export default function App() {
           setActiveTab('pengaturan');
         }}
       />
+      <OrderEvalModal
+        state={orderEvalModal}
+        trips={structuredTrips}
+        settings={settings}
+        onChangeMode={handleChangeOrderEvalMode}
+        onUpdatePopup={handleUpdateOrderEvalPopup}
+        onDecide={handleDecidePopupOrder}
+        onCancel={() => setOrderEvalModal({ status: 'closed' })}
+        onOpenSettings={() => {
+          setOrderEvalModal({ status: 'closed' });
+          setActiveTab('pengaturan');
+        }}
+      />
+      <RestoreConfirmModal
+        bundle={pendingRestore?.bundle ?? null}
+        fileName={pendingRestore?.fileName ?? ''}
+        onConfirm={handleConfirmRestore}
+        onCancel={() => setPendingRestore(null)}
+      />
       <Toast toast={toast} />
       <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
     </div>
-  );
-
-  if (!GOOGLE_MAPS_API_KEY) {
-    return appShell;
-  }
-
-  return (
-    <APIProvider
-      apiKey={GOOGLE_MAPS_API_KEY}
-      libraries={['marker']}
-      language="id"
-      region="ID"
-    >
-      {appShell}
-    </APIProvider>
   );
 }

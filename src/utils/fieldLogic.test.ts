@@ -135,12 +135,55 @@ test('evaluateTripEfficiency computes matic 115cc fuel cost (42 km/L @ Rp10.000)
 test('Maps URLs, Rupiah formatting, and CSV export format cleanly', () => {
   assert.equal(formatRupiah(150000), 'Rp150.000');
   assert.equal(formatRupiah(-5000), '-Rp5.000');
-  assert.ok(buildMapsDirectionsUrl(-6.59, 106.79).includes('-6.59%2C106.79'));
+  assert.equal(
+    buildMapsDirectionsUrl(-6.59, 106.79),
+    'https://www.google.com/maps/dir/?api=1&destination=-6.59,106.79'
+  );
   assert.ok(buildMapsFacilitySearchUrl('SPBU Terdekat', { lat: -6.597, lng: 106.762 }).includes('SPBU%20Terdekat'));
 
   const csv = generateCsvReport({
     orders: [
-      { id: '1', service: 'Food', timestamp: new Date('2026-04-06T04:10:00Z').getTime(), lat: -6.59, lng: 106.79 },
+      {
+        id: '1',
+        service: 'Food',
+        timestamp: new Date('2026-04-06T04:10:00Z').getTime(),
+        lat: -6.59,
+        lng: 106.79,
+        tanggal: '2026-04-06',
+        jamDiterima: '11:10',
+        jamTiba: '11:15',
+        jamDiambil: '11:22',
+        jamSelesai: '11:40',
+        resto: 'Mie Gacoan',
+        total: 18000,
+        durasi: { menujuResto: 5, tunggu: 7, antar: 18, total: 30 },
+        durasiMenit: 30,
+        rpPerJam: 36000,
+        label: 'EMAS',
+        sumber: 'rincian',
+        lengkap: true,
+      },
+    ],
+    popupEvaluations: [
+      {
+        id: 'ev-1',
+        tanggal: '2026-04-06',
+        jam: '11:08',
+        timestamp: new Date('2026-04-06T04:08:00Z').getTime(),
+        resto: 'Mie Gacoan',
+        restos: ['Mie Gacoan'],
+        tarif: 18000,
+        tip: 0,
+        label: 'EMAS',
+        estimasiMenit: 25,
+        rpPerJam: 43200,
+        mode: 'baru',
+        keputusan: 'AMBIL',
+        cod: false,
+        gabungan: false,
+        actualDurasiMenit: 30,
+        matchedTripId: '1',
+      },
     ],
     finance: {
       dateKey: '2026-04-06',
@@ -155,5 +198,9 @@ test('Maps URLs, Rupiah formatting, and CSV export format cleanly', () => {
   });
   assert.ok(csv.includes('RINGKASAN KEUANGAN HARIAN'));
   assert.ok(csv.includes('RIWAYAT ORDER MASUK'));
+  assert.ok(csv.includes('RIWAYAT PENILAIAN POPUP'));
+  assert.ok(csv.includes('Tanggal,Jam Diterima,Jam Tiba,Jam Diambil,Jam Selesai'));
+  assert.ok(csv.includes('Tanggal,Jam,Mode,Resto'));
+  assert.ok(csv.includes('Mie Gacoan'));
   assert.ok(csv.includes('91000'));
 });

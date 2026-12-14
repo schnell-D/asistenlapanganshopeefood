@@ -7,16 +7,6 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const mapsApiKey = (
-    env.VITE_GOOGLE_MAPS_API_KEY ||
-    process.env.VITE_GOOGLE_MAPS_API_KEY ||
-    env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
-    env.GOOGLE_MAPS_API_KEY ||
-    process.env.GOOGLE_MAPS_API_KEY ||
-    ''
-  ).trim();
-
   const geminiApiKey = (
     env.VITE_GEMINI_API_KEY ||
     process.env.VITE_GEMINI_API_KEY ||
@@ -26,9 +16,6 @@ export default defineConfig(({mode}) => {
   ).trim();
 
   const defineMap: Record<string, string> = {};
-  if (mapsApiKey) {
-    defineMap['import.meta.env.VITE_GOOGLE_MAPS_API_KEY'] = JSON.stringify(mapsApiKey);
-  }
   if (geminiApiKey) {
     defineMap['import.meta.env.VITE_GEMINI_API_KEY'] = JSON.stringify(geminiApiKey);
   }

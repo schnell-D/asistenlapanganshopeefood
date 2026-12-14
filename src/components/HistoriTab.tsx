@@ -1,8 +1,14 @@
 import React, { useMemo } from 'react';
 import { ArrowLeft, Camera, Clock, History, Trash2 } from 'lucide-react';
-import type { AppSettings, OrderLog, Trip } from '../types/field';
+import type {
+  AppSettings,
+  OrderLog,
+  PopupEvaluationRecord,
+  Trip,
+} from '../types/field';
 import { formatRupiah } from '../utils/fieldLogic';
 import { migrateLegacyOrders } from '../utils/homeDashboardLogic';
+import { findMatchingEvaluationForTrip } from '../utils/orderEvalLogic';
 import {
   calculateTripIncomeAndRate,
   groupTripsByDate,
@@ -11,6 +17,7 @@ import {
 
 interface HistoriTabProps {
   orders: OrderLog[];
+  popupEvaluations: PopupEvaluationRecord[];
   settings: AppSettings;
   todayDateKey: string;
   onDeleteTrip: (id: string) => void;
@@ -20,6 +27,7 @@ interface HistoriTabProps {
 
 export const HistoriTab: React.FC<HistoriTabProps> = ({
   orders,
+  popupEvaluations,
   settings,
   todayDateKey,
   onDeleteTrip,
@@ -76,7 +84,7 @@ export const HistoriTab: React.FC<HistoriTabProps> = ({
               </h2>
             </div>
           </div>
-          <span className="font-mono-num text-xs font-bold text-zinc-400">
+          <span className="font-mono-num shrink-0 whitespace-nowrap text-xs font-bold text-zinc-400">
             {trips.length} Trip
           </span>
         </div>
@@ -147,6 +155,7 @@ export const HistoriTab: React.FC<HistoriTabProps> = ({
                     .join(', ');
 
                   const durTotal = trip.durasi?.total ?? trip.durasiMenit ?? 0;
+                  const matchedEval = findMatchingEvaluationForTrip(trip, popupEvaluations);
                   const timeSpan =
                     trip.jamDiterima && trip.jamSelesai
                       ? `${trip.jamDiterima} – ${trip.jamSelesai}`
@@ -267,6 +276,19 @@ export const HistoriTab: React.FC<HistoriTabProps> = ({
                           </strong>
                         </span>
                       </div>
+
+                      {matchedEval && typeof matchedEval.actualDurasiMenit === 'number' && (
+                        <div
+                          data-testid={`histori-eval-compare-${trip.id}`}
+                          className="mt-2 rounded-xl border border-[#C6FF4A]/25 bg-[#111111] px-3 py-1.5 text-[11px] font-semibold text-zinc-300"
+                        >
+                          <span className="text-[#C6FF4A]">Pembelajaran Nilai Order:</span>{' '}
+                          <span className="font-mono-num text-white">
+                            estimasi {matchedEval.estimasiMenit} mnt, aktual{' '}
+                            {matchedEval.actualDurasiMenit} mnt
+                          </span>
+                        </div>
+                      )}
                     </article>
                   );
                 })}

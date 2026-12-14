@@ -1,13 +1,28 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Eye, EyeOff, KeyRound, RotateCcw, Settings, Wrench } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  DatabaseBackup,
+  Download,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RotateCcw,
+  Settings,
+  Upload,
+  Wrench,
+} from 'lucide-react';
 import type { AppSettings } from '../types/field';
-import { formatRupiah } from '../utils/fieldLogic';
+import { formatRupiah, getWibClockContext } from '../utils/fieldLogic';
 import { hasEnvGeminiApiKey } from '../utils/geminiScreenshotService';
 import { DEFAULT_APP_SETTINGS, sanitizeSettings } from '../utils/homeDashboardLogic';
 
 interface PengaturanTabProps {
   settings: AppSettings;
+  lastBackupAt: number | null;
   onUpdateSettings: (next: AppSettings) => void;
+  onDownloadBackup: () => void;
+  onSelectRestoreFile: (file: File) => void;
   onOpenUtilitas: () => void;
   onBackHome: () => void;
   onNotify: (msg: string) => void;
@@ -20,21 +35,49 @@ function parseIntInput(raw: string): number {
 
 export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   settings,
+  lastBackupAt,
   onUpdateSettings,
+  onDownloadBackup,
+  onSelectRestoreFile,
   onOpenUtilitas,
   onBackHome,
   onNotify,
 }) => {
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const [fuelPriceRaw, setFuelPriceRaw] = useState(String(settings.fuelPricePerLiter));
   const [kmPerLiterRaw, setKmPerLiterRaw] = useState(String(settings.fuelKmPerLiter));
   const [dailyTargetRaw, setDailyTargetRaw] = useState(String(settings.dailyTarget));
   const [bagusRaw, setBagusRaw] = useState(String(settings.bagusRpPerHour));
   const [emasRaw, setEmasRaw] = useState(String(settings.emasRpPerHour));
   const [incentiveRaw, setIncentiveRaw] = useState(String(settings.incentivePerPoint));
+  const [defaultSingleRaw, setDefaultSingleRaw] = useState(
+    String(settings.defaultSingleDurationMin)
+  );
+  const [defaultGabunganRaw, setDefaultGabunganRaw] = useState(
+    String(settings.defaultGabunganDurationMin)
+  );
+  const [defaultAddonRaw, setDefaultAddonRaw] = useState(
+    String(settings.defaultAddonDurationMin)
+  );
   const [geminiApiKeyRaw, setGeminiApiKeyRaw] = useState(settings.geminiApiKey ?? '');
   const [showApiKey, setShowApiKey] = useState(false);
 
   const envHasKey = hasEnvGeminiApiKey();
+
+  const lastBackupText = lastBackupAt
+    ? (() => {
+        const ctx = getWibClockContext(new Date(lastBackupAt));
+        return `${ctx.dateLabel} · ${ctx.shortTime} WIB`;
+      })()
+    : 'Belum pernah mencadangkan';
+
+  const handleRestoreFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onSelectRestoreFile(file);
+    }
+    e.target.value = '';
+  };
 
   useEffect(() => {
     setFuelPriceRaw(String(settings.fuelPricePerLiter));
@@ -43,6 +86,9 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
     setBagusRaw(String(settings.bagusRpPerHour));
     setEmasRaw(String(settings.emasRpPerHour));
     setIncentiveRaw(String(settings.incentivePerPoint));
+    setDefaultSingleRaw(String(settings.defaultSingleDurationMin));
+    setDefaultGabunganRaw(String(settings.defaultGabunganDurationMin));
+    setDefaultAddonRaw(String(settings.defaultAddonDurationMin));
     setGeminiApiKeyRaw(settings.geminiApiKey ?? '');
   }, [settings]);
 
@@ -55,6 +101,9 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
       bagusRpPerHour: parseIntInput(bagusRaw),
       emasRpPerHour: parseIntInput(emasRaw),
       incentivePerPoint: parseIntInput(incentiveRaw),
+      defaultSingleDurationMin: parseIntInput(defaultSingleRaw),
+      defaultGabunganDurationMin: parseIntInput(defaultGabunganRaw),
+      defaultAddonDurationMin: parseIntInput(defaultAddonRaw),
       geminiApiKey: geminiApiKeyRaw.trim(),
       thresholdsV11Migrated: true,
     });
@@ -241,6 +290,89 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
               </p>
             </div>
 
+            {/* Default Durations for Nilai Order */}
+            <div className="sm:col-span-2 rounded-2xl border border-white/[0.08] bg-[#141414] p-4">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#C6FF4A]">
+                DURASI DEFAULT PENILAI ORDER (MENIT)
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                Dipakai saat popup tidak mencantumkan estimasi dan histori resto belum tersedia.
+              </p>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="setting-default-single-min"
+                    className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400"
+                  >
+                    Order Tunggal (mnt)
+                  </label>
+                  <input
+                    id="setting-default-single-min"
+                    data-testid="setting-default-single-min"
+                    type="text"
+                    inputMode="numeric"
+                    value={defaultSingleRaw}
+                    onChange={(e) =>
+                      setDefaultSingleRaw(e.target.value.replace(/[^0-9]/g, ''))
+                    }
+                    placeholder="25"
+                    className="font-mono-num mt-1 min-h-[44px] w-full rounded-xl border border-white/10 bg-[#111111] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[10px] text-zinc-500">
+                    Default: {DEFAULT_APP_SETTINGS.defaultSingleDurationMin} mnt
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="setting-default-gabungan-min"
+                    className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400"
+                  >
+                    Order Gabungan (mnt)
+                  </label>
+                  <input
+                    id="setting-default-gabungan-min"
+                    data-testid="setting-default-gabungan-min"
+                    type="text"
+                    inputMode="numeric"
+                    value={defaultGabunganRaw}
+                    onChange={(e) =>
+                      setDefaultGabunganRaw(e.target.value.replace(/[^0-9]/g, ''))
+                    }
+                    placeholder="40"
+                    className="font-mono-num mt-1 min-h-[44px] w-full rounded-xl border border-white/10 bg-[#111111] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[10px] text-zinc-500">
+                    Default: {DEFAULT_APP_SETTINGS.defaultGabunganDurationMin} mnt
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="setting-default-addon-min"
+                    className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400"
+                  >
+                    Tambahan di Resto (mnt)
+                  </label>
+                  <input
+                    id="setting-default-addon-min"
+                    data-testid="setting-default-addon-min"
+                    type="text"
+                    inputMode="numeric"
+                    value={defaultAddonRaw}
+                    onChange={(e) =>
+                      setDefaultAddonRaw(e.target.value.replace(/[^0-9]/g, ''))
+                    }
+                    placeholder="12"
+                    className="font-mono-num mt-1 min-h-[44px] w-full rounded-xl border border-white/10 bg-[#111111] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[10px] text-zinc-500">
+                    Default: {DEFAULT_APP_SETTINGS.defaultAddonDurationMin} mnt
+                  </p>
+                </div>
+              </div>
+            </div>
+
             {/* Gemini API Key Field */}
             <div className="sm:col-span-2 rounded-2xl border border-white/[0.08] bg-[#141414] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -319,6 +451,82 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
             </button>
           </div>
         </form>
+      </section>
+
+      {/* Cadangkan & Pulihkan */}
+      <section
+        aria-labelledby="backup-restore-heading"
+        data-testid="settings-backup-section"
+        className="rounded-3xl border border-white/[0.08] bg-[#1A1A1A] p-5 sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#111111] text-[#C6FF4A] border border-white/10">
+              <DatabaseBackup className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#C6FF4A]">
+                KEAMANAN DATA LOKAL
+              </p>
+              <h3
+                id="backup-restore-heading"
+                className="font-display text-lg font-extrabold text-white"
+              >
+                Cadangkan &amp; Pulihkan
+              </h3>
+            </div>
+          </div>
+        </div>
+
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          Unduh seluruh order lama, trip, penilaian popup, dan pengaturan ke satu file
+          JSON. <strong className="text-zinc-200">Gemini API Key tidak disertakan</strong>{' '}
+          demi keamanan kunci Anda.
+        </p>
+
+        <div className="mt-3 rounded-2xl border border-white/[0.06] bg-[#111111] px-3.5 py-2.5 text-xs">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            Cadangan Terakhir:{' '}
+          </span>
+          <span
+            data-testid="last-backup-label"
+            className="font-semibold text-zinc-200"
+          >
+            {lastBackupText}
+          </span>
+        </div>
+
+        <input
+          ref={restoreInputRef}
+          type="file"
+          accept=".json,application/json"
+          data-testid="backup-file-input"
+          onChange={handleRestoreFileChange}
+          className="sr-only"
+          aria-label="Pilih file JSON cadangan aplikasi"
+        />
+
+        <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            data-testid="backup-download-btn"
+            onClick={onDownloadBackup}
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#C6FF4A] px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-[#111111] transition hover:brightness-95 active:scale-[0.98]"
+          >
+            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Cadangkan</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="backup-restore-btn"
+            onClick={() => restoreInputRef.current?.click()}
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-white/15 bg-[#111111] px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-white transition hover:border-[#C6FF4A]/50 hover:bg-white/5 active:scale-[0.98]"
+          >
+            <Upload className="h-4 w-4 shrink-0 text-[#C6FF4A]" aria-hidden="true" />
+            <span>Pulihkan</span>
+          </button>
+        </div>
       </section>
     </div>
   );

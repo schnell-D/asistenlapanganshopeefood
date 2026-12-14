@@ -3,6 +3,7 @@ import type {
   DailyFinance,
   OrderLog,
   OrderQualityLabel,
+  PopupEvaluationRecord,
   ServiceType,
   StructuredOrderLog,
   TripDurationBreakdown,
@@ -26,6 +27,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   bagusRpPerHour: 20000,
   emasRpPerHour: 24000,
   incentivePerPoint: 0,
+  defaultSingleDurationMin: 25,
+  defaultGabunganDurationMin: 40,
+  defaultAddonDurationMin: 12,
   geminiApiKey: '',
   thresholdsV11Migrated: true,
 };
@@ -46,6 +50,18 @@ export function sanitizeSettings(raw: Partial<AppSettings> | null | undefined): 
     bagusRpPerHour: bagus,
     emasRpPerHour: Math.max(bagus, emasRaw),
     incentivePerPoint: numOr(raw.incentivePerPoint, DEFAULT_APP_SETTINGS.incentivePerPoint, 0),
+    defaultSingleDurationMin: Math.max(
+      1,
+      numOr(raw.defaultSingleDurationMin, DEFAULT_APP_SETTINGS.defaultSingleDurationMin, 1)
+    ),
+    defaultGabunganDurationMin: Math.max(
+      1,
+      numOr(raw.defaultGabunganDurationMin, DEFAULT_APP_SETTINGS.defaultGabunganDurationMin, 1)
+    ),
+    defaultAddonDurationMin: Math.max(
+      1,
+      numOr(raw.defaultAddonDurationMin, DEFAULT_APP_SETTINGS.defaultAddonDurationMin, 1)
+    ),
     geminiApiKey: typeof raw.geminiApiKey === 'string' ? raw.geminiApiKey.trim() : '',
     thresholdsV11Migrated: raw.thresholdsV11Migrated ?? true,
   };
@@ -253,7 +269,13 @@ export function migrateLegacyOrders(
     const hasDurasiObj =
       Boolean(raw.durasi) &&
       typeof raw.durasi?.total === 'number' &&
-      typeof raw.durasi?.menujuResto === 'number';
+      Number.isFinite(raw.durasi.total) &&
+      typeof raw.durasi?.menujuResto === 'number' &&
+      Number.isFinite(raw.durasi.menujuResto) &&
+      typeof raw.durasi?.tunggu === 'number' &&
+      Number.isFinite(raw.durasi.tunggu) &&
+      typeof raw.durasi?.antar === 'number' &&
+      Number.isFinite(raw.durasi.antar);
 
     const needsMigration =
       typeof raw.tanggal !== 'string' ||
@@ -345,9 +367,15 @@ export function migrateLegacyOrders(
 
     const durasi: TripDurationBreakdown = hasDurasiObj
       ? {
-          menujuResto: Math.max(0, Math.round(raw.durasi!.menujuResto)),
-          tunggu: Math.max(0, Math.round(raw.durasi!.tunggu)),
-          antar: Math.max(0, Math.round(raw.durasi!.antar)),
+          menujuResto: Number.isFinite(raw.durasi?.menujuResto)
+            ? Math.max(0, Math.round(raw.durasi!.menujuResto))
+            : breakdownFromTimes.menujuResto,
+          tunggu: Number.isFinite(raw.durasi?.tunggu)
+            ? Math.max(0, Math.round(raw.durasi!.tunggu))
+            : breakdownFromTimes.tunggu,
+          antar: Number.isFinite(raw.durasi?.antar)
+            ? Math.max(0, Math.round(raw.durasi!.antar))
+            : breakdownFromTimes.antar,
           total: durasiTotal,
         }
       : {
@@ -449,12 +477,20 @@ function getTripHourBucket(trip: OrderLog): number {
 
 export function computeHomeDashboardStats(params: {
   orders: OrderLog[];
+  popupEvaluations?: PopupEvaluationRecord[];
   finance: DailyFinance;
   settings: AppSettings;
   todayDateKey: string;
   currentHourWib?: number;
 }): HomeDashboardStats {
-  const { orders, finance, settings, todayDateKey, currentHourWib } = params;
+  const {
+    orders,
+    popupEvaluations = [],
+    finance,
+    settings,
+    todayDateKey,
+    currentHourWib,
+  } = params;
 
   const todayTrips = orders.filter(
     (order) => (order.tanggal || getWibDateKeyFromTimestamp(order.timestamp)) === todayDateKey
@@ -462,9 +498,6 @@ export function computeHomeDashboardStats(params: {
 
   const incentiveRate = settings.incentivePerPoint > 0 ? settings.incentivePerPoint : 0;
   let tripsRevenueRp = 0;
-  let emas = 0;
-  let bagus = 0;
-  let diterima = 0;
   let totalOrdersCount = 0;
 
   const hourTotals = new Array<number>(24).fill(0);
@@ -478,20 +511,21 @@ export function computeHomeDashboardStats(params: {
 
     const indOrders = Math.max(1, trip.orders?.length ?? 1);
     totalOrdersCount += indOrders;
-    diterima += 1;
 
     const hour = getTripHourBucket(trip);
     hourTotals[hour] += tripRp;
     hourCounts[hour] += indOrders;
+  }
 
-    const durTotal = trip.durasi?.total ?? trip.durasiMenit ?? 0;
-    const isComplete = trip.sumber !== 'riwayat' && durTotal > 0;
-    if (isComplete) {
-      const liveRpPerJam = Math.round((tripRp / durTotal) * 60);
-      const liveLabel = classifyTripLabel(liveRpPerJam, durTotal, 'rincian', settings);
-      if (liveLabel === 'EMAS') emas += 1;
-      else if (liveLabel === 'BAGUS') bagus += 1;
-    }
+  // Tahap 3: Beranda stat row reflects today's popup order evaluations
+  const todayEvals = popupEvaluations.filter((ev) => ev.tanggal === todayDateKey);
+  let evalEmas = 0;
+  let evalBagus = 0;
+  let evalDiterima = 0;
+  for (const ev of todayEvals) {
+    if (ev.label === 'EMAS') evalEmas += 1;
+    else if (ev.label === 'BAGUS') evalBagus += 1;
+    if (ev.keputusan === 'AMBIL') evalDiterima += 1;
   }
 
   const grossFinanceRp = Math.max(0, finance.grossIncome);
@@ -560,10 +594,10 @@ export function computeHomeDashboardStats(params: {
     progressPercent,
     hourlySeries,
     stats: {
-      emas,
-      bagus,
-      diterima,
-      order: totalOrdersCount,
+      emas: evalEmas,
+      bagus: evalBagus,
+      diterima: evalDiterima,
+      order: todayEvals.length,
     },
   };
 }

@@ -12,6 +12,7 @@ export type TabId =
   | 'dompet'
   | 'histori'
   | 'statistik'
+  | 'chat'
   | 'pengaturan'
   | 'utilitas';
 
@@ -22,6 +23,9 @@ export interface AppSettings {
   bagusRpPerHour: number;
   emasRpPerHour: number;
   incentivePerPoint: number;
+  defaultSingleDurationMin: number;
+  defaultGabunganDurationMin: number;
+  defaultAddonDurationMin: number;
   geminiApiKey?: string;
   thresholdsV11Migrated?: boolean;
 }
@@ -218,4 +222,81 @@ export interface WibClockContext {
   timePhase: TimePhase;
   dayType: DayType;
   datePhase: DatePhase;
+}
+
+export type OrderEvalMode = 'baru' | 'tambahan';
+export type EvalConfidence = 'Tinggi' | 'Sedang' | 'Rendah';
+export type PopupEvaluationDecision = 'AMBIL' | 'SKIP';
+
+export interface PopupExtractionData {
+  tarif: number | null;
+  tip: number | null;
+  cod: boolean | null;
+  gabungan: boolean | null;
+  jumlahOrder: number | null;
+  resto: string[] | null;
+  jarakJemputKm: number | null;
+  jarakAntarKm: number | null;
+  estimasiMenit: number | null;
+}
+
+export interface PopupEvaluationRecord {
+  id: string;
+  tanggal: string;
+  jam: string;
+  timestamp: number;
+  resto: string;
+  restos: string[];
+  tarif: number;
+  tip: number;
+  label: OrderQualityLabel;
+  estimasiMenit: number;
+  rpPerJam: number;
+  mode: OrderEvalMode;
+  keputusan: PopupEvaluationDecision;
+  cod: boolean;
+  gabungan: boolean;
+  actualDurasiMenit?: number;
+  matchedTripId?: string;
+}
+
+export type RestoreMode = 'merge' | 'replace';
+
+export interface AppBackupDataPayload {
+  orders: OrderLog[];
+  trips?: StructuredOrderLog[];
+  popupEvaluations: PopupEvaluationRecord[];
+  settings: Omit<AppSettings, 'geminiApiKey'>;
+  personalSpots?: PersonalSpot[];
+  restoNotes?: RestoNote[];
+  finance?: DailyFinance;
+  financeHistory?: DailyFinanceHistoryEntry[];
+  modes?: { rainMode: boolean; homeMode: boolean };
+}
+
+export interface AppBackupFile {
+  backupVersion: number;
+  appVersion: string;
+  exportedAt: string;
+  exportedDateKey: string;
+  data: AppBackupDataPayload;
+}
+
+export interface BackupSummary {
+  tripCount: number;
+  orderCount: number;
+  evaluationCount: number;
+  oldestDate: string | null;
+  newestDate: string | null;
+  exportedAt: string | null;
+  hasSettings: boolean;
+}
+
+export type ChatRole = 'user' | 'assistant';
+
+export interface ChatMessage {
+  id: string;
+  role: ChatRole;
+  text: string;
+  timestamp: number;
 }

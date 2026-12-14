@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { APP_VERSION, CHANGELOG } from '../version';
+import { GEMINI_VISION_MODEL } from './geminiScreenshotService';
 import {
   DEFAULT_APP_SETTINGS,
   calculateOrderMetrics,
@@ -12,12 +13,18 @@ import {
   sanitizeSettings,
 } from './homeDashboardLogic';
 
-test('version system exposes APP_VERSION 1.1 and structured CHANGELOG', () => {
-  assert.equal(APP_VERSION, '1.1');
-  assert.ok(CHANGELOG.length >= 2);
-  assert.equal(CHANGELOG[0].version, '1.1');
-  assert.equal(CHANGELOG[1].version, '1.0');
-  assert.ok(CHANGELOG[0].changes.length >= 3);
+test('version system exposes APP_VERSION 1.5 and structured CHANGELOG', () => {
+  assert.equal(APP_VERSION, '1.5');
+  assert.ok(CHANGELOG.length >= 7);
+  assert.equal(CHANGELOG[0].version, '1.5');
+  assert.equal(CHANGELOG[1].version, '1.4');
+  assert.equal(CHANGELOG[2].version, '1.3');
+  assert.equal(CHANGELOG[3].version, '1.2');
+  assert.equal(CHANGELOG[4].version, '1.1.1');
+  assert.equal(CHANGELOG[5].version, '1.1');
+  assert.equal(CHANGELOG[6].version, '1.0');
+  assert.ok(CHANGELOG[0].changes.length >= 2);
+  assert.equal(GEMINI_VISION_MODEL, 'gemini-2.5-flash');
 });
 
 test('DEFAULT_APP_SETTINGS uses 20000/24000 thresholds and migrateSavedSettings upgrades legacy 25000/35000', () => {
@@ -171,6 +178,59 @@ test('computeHomeDashboardStats counts DITERIMA as trips and ORDER as individual
 
   const dashboard = computeHomeDashboardStats({
     orders,
+    popupEvaluations: [
+      {
+        id: 'e1',
+        tanggal: '2026-12-13',
+        jam: '10:05',
+        timestamp: 1,
+        resto: 'Mie Gacoan',
+        restos: ['Mie Gacoan'],
+        tarif: 22000,
+        tip: 0,
+        label: 'EMAS',
+        estimasiMenit: 25,
+        rpPerJam: 52800,
+        mode: 'baru',
+        keputusan: 'AMBIL',
+        cod: false,
+        gabungan: false,
+      },
+      {
+        id: 'e2',
+        tanggal: '2026-12-13',
+        jam: '12:25',
+        timestamp: 2,
+        resto: 'Bakso Seuseupan',
+        restos: ['Bakso Seuseupan'],
+        tarif: 11000,
+        tip: 0,
+        label: 'BAGUS',
+        estimasiMenit: 30,
+        rpPerJam: 22000,
+        mode: 'baru',
+        keputusan: 'AMBIL',
+        cod: false,
+        gabungan: false,
+      },
+      {
+        id: 'e3',
+        tanggal: '2026-12-13',
+        jam: '13:00',
+        timestamp: 3,
+        resto: 'Resto Jauh',
+        restos: ['Resto Jauh'],
+        tarif: 8000,
+        tip: 0,
+        label: 'SAMPAH',
+        estimasiMenit: 35,
+        rpPerJam: 13714,
+        mode: 'baru',
+        keputusan: 'SKIP',
+        cod: false,
+        gabungan: false,
+      },
+    ],
     finance: {
       dateKey: '2026-12-13',
       grossIncome: 0,
@@ -187,12 +247,14 @@ test('computeHomeDashboardStats counts DITERIMA as trips and ORDER as individual
     currentHourWib: 14,
   });
 
-  // 22000 + 2000 + 11000 = 35000
+  // 22000 + 2000 + 11000 = 35000 (todayIncomeRp remains driven by actual trips)
   assert.equal(dashboard.todayIncomeRp, 35000);
-  assert.equal(dashboard.stats.diterima, 2); // 2 trips
-  assert.equal(dashboard.stats.order, 3); // 2 orders in gabungan + 1 single order
+  assert.equal(dashboard.orderCount, 3); // 2 orders in gabungan + 1 single order
+  // Tahap 3: 4-stat row reflects today's popup evaluations
   assert.equal(dashboard.stats.emas, 1);
   assert.equal(dashboard.stats.bagus, 1);
+  assert.equal(dashboard.stats.diterima, 2); // 2 AMBIL decisions
+  assert.equal(dashboard.stats.order, 3); // 3 total popup evaluations
   assert.equal(dashboard.remainingRp, 465000);
 
   const hour10 = dashboard.hourlySeries.find((p) => p.hour === 10);

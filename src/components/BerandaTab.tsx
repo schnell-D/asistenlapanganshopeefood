@@ -5,9 +5,12 @@ import {
   BarChart2,
   BarChart3,
   Camera,
+  DatabaseBackup,
   History,
+  MessageSquare,
   Radar,
   Settings,
+  Sparkles,
   Wallet,
   Wrench,
 } from 'lucide-react';
@@ -15,6 +18,7 @@ import type {
   AppSettings,
   DailyFinance,
   OrderLog,
+  PopupEvaluationRecord,
   TabId,
 } from '../types/field';
 import { formatRupiah } from '../utils/fieldLogic';
@@ -26,13 +30,16 @@ import { formatShortRupiahAxis } from '../utils/weeklyTrendLogic';
 
 interface BerandaTabProps {
   orders: OrderLog[];
+  popupEvaluations: PopupEvaluationRecord[];
   finance: DailyFinance;
   settings: AppSettings;
   todayDateKey: string;
   currentHourWib: number;
   hasGeminiApiKey: boolean;
+  backupReminder: { show: boolean; daysSinceBackup: number | null };
   onNavigate: (tab: TabId) => void;
   onImportScreenshots: (files: FileList) => void;
+  onEvaluatePopupOrder: (file: File) => void;
   onMissingGeminiKey: () => void;
 }
 
@@ -44,17 +51,21 @@ const INNER_H = CHART_H - MARGIN.top - MARGIN.bottom;
 
 export const BerandaTab: React.FC<BerandaTabProps> = ({
   orders,
+  popupEvaluations,
   finance,
   settings,
   todayDateKey,
   currentHourWib,
   hasGeminiApiKey,
+  backupReminder,
   onNavigate,
   onImportScreenshots,
+  onEvaluatePopupOrder,
   onMissingGeminiKey,
 }) => {
   const gradientId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const popupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
 
   const handleImportButtonClick = () => {
@@ -65,6 +76,14 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
     fileInputRef.current?.click();
   };
 
+  const handleNilaiOrderClick = () => {
+    if (!hasGeminiApiKey) {
+      onMissingGeminiKey();
+      return;
+    }
+    popupFileInputRef.current?.click();
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
@@ -73,16 +92,25 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
     e.target.value = '';
   };
 
+  const handlePopupFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onEvaluatePopupOrder(file);
+    }
+    e.target.value = '';
+  };
+
   const dashboard = useMemo(
     () =>
       computeHomeDashboardStats({
         orders,
+        popupEvaluations,
         finance,
         settings,
         todayDateKey,
         currentHourWib,
       }),
-    [orders, finance, settings, todayDateKey, currentHourWib]
+    [orders, popupEvaluations, finance, settings, todayDateKey, currentHourWib]
   );
 
   // Circular SVG Ring Geometry
@@ -148,6 +176,7 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
     subtitle: string;
     icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
     accent?: boolean;
+    fullWidth?: boolean;
   }> = [
     {
       id: 'histori',
@@ -164,7 +193,7 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
     {
       id: 'radar',
       title: 'Cari Area',
-      subtitle: 'Radar spot & Maps',
+      subtitle: 'Radar spot & peta OSM',
       icon: Radar,
       accent: true,
     },
@@ -173,6 +202,14 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
       title: 'Pengaturan',
       subtitle: 'BBM, target & poin',
       icon: Settings,
+    },
+    {
+      id: 'chat',
+      title: 'Chat Asisten',
+      subtitle: 'Tanya resto untung, jam gacor & target hari ini',
+      icon: MessageSquare,
+      accent: true,
+      fullWidth: true,
     },
   ];
 
@@ -481,12 +518,49 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
             </div>
           </div>
         </section>
+
+        {backupReminder.show && (
+          <div
+            role="note"
+            data-testid="beranda-backup-reminder"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/30 bg-[#1A1A1A] px-4 py-2.5"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <DatabaseBackup
+                className="h-4 w-4 shrink-0 text-amber-300"
+                aria-hidden="true"
+              />
+              <p className="text-xs font-medium text-zinc-300">
+                {backupReminder.daysSinceBackup !== null
+                  ? `Sudah ${backupReminder.daysSinceBackup} hari sejak cadangan terakhir.`
+                  : 'Sudah lebih dari 7 hari sejak cadangan terakhir.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="beranda-backup-link"
+              onClick={() => onNavigate('pengaturan')}
+              className="shrink-0 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-300 transition hover:bg-amber-400/25"
+            >
+              Cadangkan
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Right Column: Impor Screenshot + Menu Grid + Existing Field Tools */}
+      {/* Right Column: Nilai Order + Impor Screenshot + Menu Grid + Existing Field Tools */}
       <div className="space-y-5 lg:col-span-5">
-        {/* Big Impor Screenshot CTA */}
-        <section aria-label="Impor screenshot ShopeeFood">
+        {/* Big CTA Pair: Nilai Order + Impor Screenshot */}
+        <section aria-label="Nilai order baru dan impor screenshot ShopeeFood">
+          <input
+            ref={popupFileInputRef}
+            type="file"
+            accept="image/*"
+            data-testid="nilai-order-file-input"
+            onChange={handlePopupFileChange}
+            className="sr-only"
+            aria-label="Pilih 1 screenshot popup order baru"
+          />
           <input
             ref={fileInputRef}
             type="file"
@@ -497,27 +571,46 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
             className="sr-only"
             aria-label="Pilih screenshot Rincian atau Riwayat ShopeeFood"
           />
-          <button
-            type="button"
-            data-testid="beranda-import-screenshot-btn"
-            onClick={handleImportButtonClick}
-            className="flex min-h-[64px] w-full items-center justify-between gap-4 rounded-3xl bg-[#C6FF4A] px-5 py-4 text-left text-[#111111] shadow-lg transition hover:brightness-95 active:scale-[0.98]"
-          >
-            <div className="flex min-w-0 items-center gap-3.5">
-              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#111111] text-[#C6FF4A]">
-                <Camera className="h-5 w-5" aria-hidden="true" />
+
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              data-testid="beranda-nilai-order-btn"
+              onClick={handleNilaiOrderClick}
+              className="flex min-h-[84px] flex-col items-start justify-between rounded-3xl bg-[#C6FF4A] p-4 text-left text-[#111111] shadow-lg transition hover:brightness-95 active:scale-[0.98]"
+            >
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#111111] text-[#C6FF4A]">
+                <Sparkles className="h-5 w-5" aria-hidden="true" />
               </span>
-              <div className="min-w-0">
-                <p className="text-sm font-extrabold uppercase tracking-wider">
-                  Impor Screenshot
+              <div className="mt-2.5 w-full">
+                <p className="text-xs font-black uppercase tracking-wider sm:text-sm">
+                  Nilai Order
                 </p>
-                <p className="mt-0.5 text-xs font-semibold text-[#111111]/75">
-                  Pilih hingga 6 screenshot Rincian / Riwayat sekaligus
+                <p className="mt-0.5 text-[11px] font-semibold leading-tight text-[#111111]/75">
+                  Cek cepat popup order baru
                 </p>
               </div>
-            </div>
-            <ArrowRight className="h-5 w-5 shrink-0" aria-hidden="true" />
-          </button>
+            </button>
+
+            <button
+              type="button"
+              data-testid="beranda-import-screenshot-btn"
+              onClick={handleImportButtonClick}
+              className="flex min-h-[84px] flex-col items-start justify-between rounded-3xl border border-[#C6FF4A]/45 bg-[#1A1A1A] p-4 text-left text-white shadow-lg transition hover:border-[#C6FF4A] hover:bg-[#202418] active:scale-[0.98]"
+            >
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#C6FF4A]/15 text-[#C6FF4A] border border-[#C6FF4A]/30">
+                <Camera className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="mt-2.5 w-full">
+                <p className="text-xs font-black uppercase tracking-wider sm:text-sm">
+                  Impor Screenshot
+                </p>
+                <p className="mt-0.5 text-[11px] font-medium leading-tight text-zinc-400">
+                  Hingga 6 Rincian / Riwayat
+                </p>
+              </div>
+            </button>
+          </div>
         </section>
 
         {/* Menu Grid: Histori, Statistik, Cari Area, Pengaturan */}
@@ -540,14 +633,18 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
                   type="button"
                   data-testid={`menu-grid-${item.id}`}
                   onClick={() => onNavigate(item.id)}
-                  className={`group flex min-h-[112px] flex-col items-start justify-between rounded-3xl border p-4 text-left transition-all duration-200 active:scale-[0.98] ${
+                  className={`group flex ${
+                    item.fullWidth
+                      ? 'col-span-2 min-h-[82px] flex-row items-center gap-3.5'
+                      : 'min-h-[112px] flex-col items-start justify-between'
+                  } rounded-3xl border p-4 text-left transition-all duration-200 active:scale-[0.98] ${
                     item.accent
                       ? 'border-[#C6FF4A]/40 bg-[#1A1A1A] hover:border-[#C6FF4A] hover:bg-[#202418]'
                       : 'border-white/[0.08] bg-[#1A1A1A] hover:border-white/20 hover:bg-[#222222]'
                   }`}
                 >
                   <span
-                    className={`inline-flex h-10 w-10 items-center justify-center rounded-2xl ${
+                    className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
                       item.accent
                         ? 'bg-[#C6FF4A] text-[#111111]'
                         : 'bg-[#111111] text-[#C6FF4A] border border-white/10'
@@ -556,7 +653,7 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
                     <Icon className="h-5 w-5" aria-hidden={true} />
                   </span>
 
-                  <div className="mt-3 w-full">
+                  <div className={item.fullWidth ? 'min-w-0 flex-1' : 'mt-3 w-full'}>
                     <p className="text-sm font-extrabold uppercase tracking-wide text-white">
                       {item.title}
                     </p>
@@ -564,6 +661,10 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
                       {item.subtitle}
                     </p>
                   </div>
+
+                  {item.fullWidth && (
+                    <ArrowRight className="h-4 w-4 shrink-0 text-[#C6FF4A]" aria-hidden="true" />
+                  )}
                 </button>
               );
             })}

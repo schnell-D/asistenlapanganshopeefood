@@ -4,16 +4,24 @@ export interface ResizedScreenshotPayload {
   base64: string;
 }
 
-const MAX_SCREENSHOT_WIDTH = 900;
-const JPEG_QUALITY = 0.8;
+export interface ResizeScreenshotOptions {
+  maxWidth?: number;
+  quality?: number;
+}
+
+const DEFAULT_MAX_SCREENSHOT_WIDTH = 900;
+const DEFAULT_JPEG_QUALITY = 0.8;
 
 /**
- * Downscales an image File in-browser (max width 900px, JPEG 0.8) and returns base64 data
+ * Downscales an image File in-browser (default max width 900px, JPEG 0.8) and returns base64 data
  * without storing the image in localStorage or disk.
  */
 export async function compressScreenshotForGemini(
-  file: File
+  file: File,
+  options: ResizeScreenshotOptions = {}
 ): Promise<ResizedScreenshotPayload> {
+  const maxWidth = options.maxWidth ?? DEFAULT_MAX_SCREENSHOT_WIDTH;
+  const quality = options.quality ?? DEFAULT_JPEG_QUALITY;
   const objectUrl = URL.createObjectURL(file);
 
   try {
@@ -24,9 +32,9 @@ export async function compressScreenshotForGemini(
       el.src = objectUrl;
     });
 
-    const naturalW = img.naturalWidth || img.width || MAX_SCREENSHOT_WIDTH;
-    const naturalH = img.naturalHeight || img.height || MAX_SCREENSHOT_WIDTH;
-    const scale = naturalW > MAX_SCREENSHOT_WIDTH ? MAX_SCREENSHOT_WIDTH / naturalW : 1;
+    const naturalW = img.naturalWidth || img.width || maxWidth;
+    const naturalH = img.naturalHeight || img.height || maxWidth;
+    const scale = naturalW > maxWidth ? maxWidth / naturalW : 1;
     const targetW = Math.max(1, Math.round(naturalW * scale));
     const targetH = Math.max(1, Math.round(naturalH * scale));
 
@@ -42,7 +50,7 @@ export async function compressScreenshotForGemini(
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
-    const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
     const commaIdx = dataUrl.indexOf(',');
     const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
 

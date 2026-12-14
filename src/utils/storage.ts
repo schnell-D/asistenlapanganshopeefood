@@ -1,9 +1,11 @@
 import type {
   AppSettings,
+  ChatMessage,
   DailyFinance,
   DailyFinanceHistoryEntry,
   GeoCoords,
   PersonalSpot,
+  PopupEvaluationRecord,
   RestoNote,
   StructuredOrderLog,
 } from '../types/field';
@@ -16,6 +18,7 @@ import {
 
 const KEYS = {
   orders: 'sf_field_orders_v1',
+  popupEvaluations: 'sf_field_popup_evals_v1',
   personalSpots: 'sf_field_personal_spots_v1',
   finance: 'sf_field_finance_v1',
   financeHistory: 'sf_field_finance_history_v1',
@@ -23,6 +26,8 @@ const KEYS = {
   modes: 'sf_field_modes_v1',
   theme: 'sf_field_theme_v1',
   settings: 'sf_field_settings_v1',
+  lastBackupAt: 'sf_field_last_backup_at_v1',
+  chatMessages: 'sf_field_chat_messages_v1',
 } as const;
 
 export interface SavedModes {
@@ -91,6 +96,53 @@ export function getInitialPersonalSpots(): PersonalSpot[] {
 
 export function getInitialRestoNotes(): RestoNote[] {
   return loadFromStorage<RestoNote[]>('restoNotes', []);
+}
+
+export function getInitialPopupEvaluations(): PopupEvaluationRecord[] {
+  const raw = loadFromStorage<unknown[]>('popupEvaluations', []);
+  return Array.isArray(raw) ? (raw as PopupEvaluationRecord[]) : [];
+}
+
+export function getInitialChatMessages(maxMessages = 50): ChatMessage[] {
+  const raw = loadFromStorage<unknown[]>('chatMessages', []);
+  if (!Array.isArray(raw)) return [];
+  const valid = raw.filter((item): item is ChatMessage => {
+    if (!item || typeof item !== 'object') return false;
+    const m = item as Partial<ChatMessage>;
+    return (
+      typeof m.id === 'string' &&
+      (m.role === 'user' || m.role === 'assistant') &&
+      typeof m.text === 'string' &&
+      typeof m.timestamp === 'number' &&
+      Number.isFinite(m.timestamp)
+    );
+  });
+  return valid.length > maxMessages ? valid.slice(valid.length - maxMessages) : valid;
+}
+
+export function saveChatMessages(messages: ChatMessage[], maxMessages = 50): void {
+  const trimmed =
+    messages.length > maxMessages ? messages.slice(messages.length - maxMessages) : messages;
+  saveToStorage('chatMessages', trimmed);
+}
+
+export function getInitialLastBackupAt(): number | null {
+  try {
+    const raw = window.localStorage.getItem(KEYS.lastBackupAt);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastBackupAt(timestampMs: number): void {
+  try {
+    window.localStorage.setItem(KEYS.lastBackupAt, String(Math.round(timestampMs)));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function getInitialModes(): SavedModes {

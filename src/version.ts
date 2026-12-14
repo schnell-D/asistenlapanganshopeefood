@@ -4,9 +4,58 @@ export interface ChangelogEntry {
   changes: string[];
 }
 
-export const APP_VERSION = '1.1';
+export const APP_VERSION = '1.5';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.5',
+    date: '14 Desember 2026',
+    changes: [
+      'Peta Radar Spot & Heatmap Order bermigrasi penuh ke OpenStreetMap gratis via Leaflet (tanpa API key peta).',
+      'Dukungan layer Standar OSM & Satelit, pencarian area Bogor & Ciomas via Nominatim (tombol Cari, jeda >= 1 detik, cache lokal), tombol "Cek Lalu Lintas" & rute Google Maps, serta pesan ramah saat offline.',
+      'Fitur baru Tahap 5 "Chat Asisten" di menu Beranda: tanya data pribadi driver (performa 30 hari, resto terbaik/lama, target harian, gabungan vs tunggal, jam ramai) via Gemini Flash.',
+      'Dilengkapi 5 chip pertanyaan cepat, pratinjau transparan JSON konteks ("Lihat data yang dikirim"), riwayat lokal maksimal 50 pesan (terpisah dari Cadangkan), jeda 2 detik, batas 30 detik, dan penanganan error ramah.',
+    ],
+  },
+  {
+    version: '1.4',
+    date: '14 Desember 2026',
+    changes: [
+      'Halaman Statistik aktif lengkap dengan filter periode (Hari ini, 7 hari, 30 hari, Semua).',
+      'Ringkasan pendapatan, jumlah trip/order, jam aktif, serta perbandingan Rp/jam aktif vs Rp/jam termasuk jeda (beserta catatan trip tanpa durasi).',
+      'Daftar Per Resto (minimal 2 trip, tag SERING LAMA jika rata-rata tunggu >= 10 mnt), grafik batang Rp/jam per 2 jam & per hari (Sen-Min), dan perbandingan Gabungan vs Tunggal.',
+      'Akurasi penilaian (rata-rata selisih menit, persen meleset <= 5 mnt, distribusi EMAS/BAGUS/SAMPAH & % AMBIL), Temuan Otomatis maksimal 4 poin, serta penjaga data sedikit (< 5 trip berdurasi).',
+      'Ekspor CSV di Utilitas kini memuat kolom lengkap Trip dan Penilaian Popup dengan tanggal dan jam terpisah.',
+    ],
+  },
+  {
+    version: '1.3',
+    date: '14 Desember 2026',
+    changes: [
+      'Fitur baru "Cadangkan & Pulihkan" di Pengaturan: ekspor seluruh data aplikasi (order, trip, penilaian popup, pengaturan tanpa Gemini API Key) ke satu file JSON.',
+      'Pratinjau ringkasan sebelum memulihkan data (jumlah trip, jumlah order, tanggal terlama & terbaru) dengan pilihan "Gabungkan" (lewati duplikat) atau "Timpa semua".',
+      'Pengingat ringan di Beranda apabila sudah lebih dari 7 hari sejak cadangan terakhir.',
+    ],
+  },
+  {
+    version: '1.2',
+    date: '14 Desember 2026',
+    changes: [
+      'Fitur baru "Nilai Order" di Beranda: baca popup order baru via Gemini Flash (kompresi cepat <= 700px) lengkap dengan penanda waktu proses.',
+      'Penilaian deterministik otomatis: estimasi durasi dari riwayat resto/histori/default, Rp/jam, BBM & tarif bersih, label EMAS/BAGUS/SAMPAH, skor 0–100, alasan singkat, dan tingkat keyakinan.',
+      'Dukungan mode "Order baru" dan "Tambahan di resto" (menilai nilai marginal tambahan order di resto yang sama) serta layar Koreksi sebelum hitung ulang.',
+      'Pencatatan keputusan AMBIL/SKIP di Beranda, pembaruan ringkasan EMAS/BAGUS/DITERIMA/ORDER dari penilaian popup hari ini, serta pembelajaran durasi aktual di Histori saat Rincian diimpor.',
+      'Penambahan pengaturan durasi default order tunggal (25 mnt), gabungan (40 mnt), dan tambahan di resto (12 mnt).',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '14 Desember 2026',
+    changes: [
+      'Mengganti model pembacaan screenshot ke gemini-2.5-flash agar kompatibel dengan Gemini API key standar.',
+      'Memusatkan konfigurasi nama model di satu konstanta GEMINI_VISION_MODEL pada geminiScreenshotService.ts agar mudah diganti.',
+    ],
+  },
   {
     version: '1.1',
     date: '14 Desember 2026',

@@ -1,5 +1,9 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import type { AppSettings, TripOrderItem } from '../types/field';
+import type {
+  AppSettings,
+  PopupExtractionData,
+  TripOrderItem,
+} from '../types/field';
 import type { ResizedScreenshotPayload } from './imageResize';
 import {
   normalizeClockTime,
@@ -7,16 +11,17 @@ import {
   type ScreenshotDraftCandidate,
 } from './tripLogic';
 
-export const GEMINI_VISION_MODEL = 'gemini-4-hydrogen';
+// Ganti konstanta ini jika ingin memakai seri model Gemini Flash lain
+export const GEMINI_VISION_MODEL = 'gemini-2.5-flash';
 
 export function resolveGeminiApiKey(settings: Pick<AppSettings, 'geminiApiKey'>): string {
-  const envKey = (import.meta.env.VITE_GEMINI_API_KEY ?? '').trim();
+  const envKey = (import.meta.env?.VITE_GEMINI_API_KEY ?? '').trim();
   if (envKey) return envKey;
   return (settings.geminiApiKey ?? '').trim();
 }
 
 export function hasEnvGeminiApiKey(): boolean {
-  return Boolean((import.meta.env.VITE_GEMINI_API_KEY ?? '').trim());
+  return Boolean((import.meta.env?.VITE_GEMINI_API_KEY ?? '').trim());
 }
 
 interface GeminiRincianOrderRaw {
@@ -394,3 +399,196 @@ export async function parseScreenshotWithGemini(params: {
 
   return candidates;
 }
+
+interface GeminiPopupResponseRaw {
+  jenisLayar: 'popup' | 'lainnya';
+  tarif?: number | null;
+  tip?: number | null;
+  cod?: boolean | null;
+  gabungan?: boolean | null;
+  jumlahOrder?: number | null;
+  resto?: Array<string | null> | null;
+  jarakJemputKm?: number | null;
+  jarakAntarKm?: number | null;
+  estimasiMenit?: number | null;
+}
+
+const POPUP_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    jenisLayar: {
+      type: Type.STRING,
+      enum: ['popup', 'lainnya'],
+      description:
+        'Isi "popup" jika gambar adalah layar penawaran / popup order baru ShopeeFood Driver, atau "lainnya" jika bukan.',
+    },
+    tarif: {
+      type: Type.NUMBER,
+      nullable: true,
+      description:
+        'Total pendapatan/ongkos yang ditawarkan pada popup (angka Rupiah, misal 12800). Isi null jika tidak terlihat.',
+    },
+    tip: {
+      type: Type.NUMBER,
+      nullable: true,
+      description: 'Nominal tip tambahan jika tertera terpisah. Isi null jika tidak terlihat.',
+    },
+    cod: {
+      type: Type.BOOLEAN,
+      nullable: true,
+      description: 'True jika ada penanda COD / bayar tunai / tagih tunai, false jika terlihat non-tunai/ShopeePay, atau null jika tidak jelas.',
+    },
+    gabungan: {
+      type: Type.BOOLEAN,
+      nullable: true,
+      description: 'True jika popup menunjukkan pesanan gabungan / >1 order. Null jika tidak terlihat.',
+    },
+    jumlahOrder: {
+      type: Type.INTEGER,
+      nullable: true,
+      description: 'Jumlah order pada popup (misal 1 atau 2). Isi null jika tidak terlihat.',
+    },
+    resto: {
+      type: Type.ARRAY,
+      nullable: true,
+      description: 'Daftar nama restoran/merchant yang terlihat pada popup. Null jika tidak terlihat.',
+      items: { type: Type.STRING },
+    },
+    jarakJemputKm: {
+      type: Type.NUMBER,
+      nullable: true,
+      description: 'Jarak menuju resto / jemput dalam km (misal 0.8). Isi null jika tidak terlihat.',
+    },
+    jarakAntarKm: {
+      type: Type.NUMBER,
+      nullable: true,
+      description: 'Jarak antar dari resto ke pelanggan dalam km (misal 2.4). Isi null jika tidak terlihat.',
+    },
+    estimasiMenit: {
+      type: Type.NUMBER,
+      nullable: true,
+      description: 'Estimasi waktu / durasi total dalam menit jika tertera di popup. Isi null jika tidak terlihat.',
+    },
+  },
+  required: ['jenisLayar'],
+};
+
+const POPUP_SYSTEM_PROMPT = `Kamu adalah pembaca OCR terstruktur untuk screenshot popup order masuk (tawaran pesanan baru) di aplikasi ShopeeFood Driver Indonesia.
+Abaikan semua overlay sistem seperti "Driver has detected this screenshot", jam HP, baterai, tombol mengambang, atau navigasi.
+
+ATURAN KRITIS:
+- Jangan PERNAH menebak angka atau teks yang tidak terlihat di layar. Jika suatu informasi tidak tertera atau terpotong, WAJIB isi null.
+- tarif adalah total pendapatan/ongkos yang tertera untuk driver (dalam Rupiah, tanpa titik/Rp).
+- jarakJemputKm dan jarakAntarKm dalam satuan kilometer (jika tertulis meter misalnya 400 m, konversi ke km: 0.4). Jika hanya ada satu jarak tanpa rincian jemput/antar yang jelas, jangan mengarang keduanya—isi null pada yang tidak jelas.
+- estimasiMenit hanya diisi jika ada teks estimasi waktu menit yang nyata di layar.
+- Kembalikan JSON murni sesuai skema.`;
+
+function toNullableNumber(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : null;
+  }
+  if (typeof val === 'string') {
+    const cleaned = val.trim().replace(',', '.').replace(/[^0-9.-]/g, '');
+    if (!cleaned) return null;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function toNullableIntRp(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? Math.max(0, Math.round(val)) : null;
+  }
+  if (typeof val === 'string') {
+    const digits = val.replace(/[^0-9]/g, '');
+    if (!digits) return null;
+    return Number(digits);
+  }
+  return null;
+}
+
+export function normalizePopupExtraction(raw: GeminiPopupResponseRaw): PopupExtractionData {
+  const restos = Array.isArray(raw.resto)
+    ? raw.resto
+        .map((r) => (typeof r === 'string' ? r.trim() : ''))
+        .filter((r) => r.length > 0)
+    : [];
+
+  const jumlahOrderNum = toNullableNumber(raw.jumlahOrder);
+  const estimasiNum = toNullableNumber(raw.estimasiMenit);
+
+  return {
+    tarif: toNullableIntRp(raw.tarif),
+    tip: toNullableIntRp(raw.tip),
+    cod: typeof raw.cod === 'boolean' ? raw.cod : null,
+    gabungan: typeof raw.gabungan === 'boolean' ? raw.gabungan : null,
+    jumlahOrder:
+      jumlahOrderNum !== null && jumlahOrderNum >= 1
+        ? Math.round(jumlahOrderNum)
+        : null,
+    resto: restos.length > 0 ? restos : null,
+    jarakJemputKm: toNullableNumber(raw.jarakJemputKm),
+    jarakAntarKm: toNullableNumber(raw.jarakAntarKm),
+    estimasiMenit:
+      estimasiNum !== null && estimasiNum > 0 ? Math.round(estimasiNum) : null,
+  };
+}
+
+export async function parsePopupScreenshotWithGemini(params: {
+  payload: ResizedScreenshotPayload;
+  apiKey: string;
+}): Promise<{ popup: PopupExtractionData; durationMs: number }> {
+  const { payload, apiKey } = params;
+  const ai = new GoogleGenAI({ apiKey });
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+  const response = await ai.models.generateContent({
+    model: GEMINI_VISION_MODEL,
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: payload.mimeType,
+            data: payload.base64,
+          },
+        },
+        {
+          text: 'Baca screenshot popup order masuk ShopeeFood Driver ini. Isi null jika tidak terlihat.',
+        },
+      ],
+    },
+    config: {
+      systemInstruction: POPUP_SYSTEM_PROMPT,
+      responseMimeType: 'application/json',
+      responseSchema: POPUP_RESPONSE_SCHEMA,
+    },
+  });
+
+  const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const durationMs = Math.max(100, Math.round(endedAt - startedAt));
+
+  const text = (response.text ?? '').trim();
+  if (!text) {
+    throw new Error(`Gemini tidak mengembalikan data dari popup "${payload.fileName}".`);
+  }
+
+  let parsed: GeminiPopupResponseRaw;
+  try {
+    parsed = JSON.parse(text) as GeminiPopupResponseRaw;
+  } catch {
+    throw new Error(`Format JSON popup dari Gemini tidak valid untuk "${payload.fileName}".`);
+  }
+
+  if (parsed.jenisLayar === 'lainnya') {
+    throw new Error(`"${payload.fileName}" bukan screenshot popup order ShopeeFood.`);
+  }
+
+  return {
+    popup: normalizePopupExtraction(parsed),
+    durationMs,
+  };
+}
+

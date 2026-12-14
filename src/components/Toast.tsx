@@ -16,7 +16,7 @@ export const Toast: React.FC<ToastProps> = ({ toast }) => {
     <div
       aria-live="polite"
       aria-atomic="true"
-      className="pointer-events-none fixed bottom-20 left-0 right-0 z-50 flex justify-center px-4"
+      className="pointer-events-none fixed bottom-20 left-0 right-0 z-40 flex justify-center px-4"
     >
       <AnimatePresence mode="wait">
         {toast && (

@@ -44,7 +44,6 @@ interface RadarSpotTabProps {
   gpsMessage: string | null;
   realtimeHour: RealtimeHourContext;
   isDarkMode: boolean;
-  hasMapsApiKey: boolean;
   onToggleFollowGps: () => void;
   onRefreshGpsAndHotspots: () => void;
   onAddPersonalSpot: (spot: Omit<PersonalSpot, 'id' | 'createdAt'>) => void;
@@ -65,7 +64,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
   gpsMessage,
   realtimeHour,
   isDarkMode,
-  hasMapsApiKey,
   onToggleFollowGps,
   onRefreshGpsAndHotspots,
   onAddPersonalSpot,
@@ -192,7 +190,7 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* 0. Google Maps Styled Realtime Radar Spot Map */}
+      {/* 0. OpenStreetMap Realtime Radar Spot Map */}
       <RadarSpotMapCard
         hotspots={hotspots}
         personalSpots={personalSpots}
@@ -202,7 +200,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
         gpsMessage={gpsMessage}
         realtimeHour={realtimeHour}
         isDarkMode={isDarkMode}
-        hasMapsApiKey={hasMapsApiKey}
         selectedSpotId={anchorSpotId}
         onSelectSpot={(id) => {
           setHasManualSelection(true);

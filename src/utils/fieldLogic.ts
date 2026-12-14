@@ -1,9 +1,11 @@
 import type {
+  AppSettings,
   DailyFinance,
   DatePhase,
   DayType,
   GeoCoords,
   OrderLog,
+  PopupEvaluationRecord,
   Spot,
   TimePhase,
   TripEvalInput,
@@ -320,9 +322,12 @@ export function formatRupiah(amount: number): string {
   return amount < 0 ? `-Rp${formatted}` : `Rp${formatted}`;
 }
 
-export function buildMapsDirectionsUrl(lat: number, lng: number, label?: string): string {
-  const query = label ? `${lat},${lng}` : `${lat},${lng}`;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+export function buildMapsDirectionsUrl(lat: number, lng: number, _label?: string): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+}
+
+export function buildGoogleMapsTrafficUrl(lat: number = -6.5965, lng: number = 106.784): string {
+  return `https://www.google.com/maps/@${lat},${lng},14z/data=!5m1!1e1`;
 }
 
 export function buildMapsFacilitySearchUrl(
@@ -346,13 +351,18 @@ function escapeCsvField(value: string | number): string {
 export function generateCsvReport(params: {
   orders: OrderLog[];
   finance: DailyFinance;
+  popupEvaluations?: PopupEvaluationRecord[];
+  settings?: Pick<AppSettings, 'incentivePerPoint'>;
 }): string {
-  const { orders, finance } = params;
+  const { orders, finance, popupEvaluations = [], settings } = params;
   const profit = calculateDailyNetProfit(finance);
+  const incentivePerPoint = settings?.incentivePerPoint ?? 0;
 
   const lines: string[] = [];
   lines.push('RINGKASAN KEUANGAN HARIAN');
-  lines.push('Tanggal,Pendapatan Kotor,Insentif Kemarin Cair Hari Ini,Bensin,Makan/Kopi,Parkir,Laba Bersih + Insentif,Target Harian,Uang Tunai COD,Saldo Deposit');
+  lines.push(
+    'Tanggal,Pendapatan Kotor,Insentif Kemarin Cair Hari Ini,Bensin,Makan/Kopi,Parkir,Laba Bersih + Insentif,Target Harian,Uang Tunai COD,Saldo Deposit'
+  );
   lines.push(
     [
       finance.dateKey,
@@ -372,24 +382,134 @@ export function generateCsvReport(params: {
 
   lines.push('');
   lines.push('RIWAYAT ORDER MASUK');
-  lines.push('No,Tanggal WIB,Jam WIB,Layanan,Latitude,Longitude,Tautan Maps');
+  lines.push(
+    'No,ID,Tanggal,Jam Diterima,Jam Tiba,Jam Diambil,Jam Selesai,Layanan,Resto,Area,Jumlah Order,No Pesanan,Gabungan,Biaya Pengantaran,Tip,Total Pendapatan,Poin,COD,Tagih Tunai,Menuju Resto (mnt),Tunggu (mnt),Antar (mnt),Durasi Total (mnt),Rp/Jam,Label,Sumber,Lengkap,Latitude,Longitude,Tautan Maps'
+  );
 
-  const sorted = [...orders].sort((a, b) => b.timestamp - a.timestamp);
-  sorted.forEach((order, index) => {
+  const sortedOrders = [...orders].sort((a, b) => b.timestamp - a.timestamp);
+  sortedOrders.forEach((order, index) => {
     const ctx = getWibClockContext(new Date(order.timestamp));
+    const tanggal = order.tanggal || ctx.dateKey;
+    const jamDiterima = order.jamDiterima || (order.sumber === 'riwayat' ? '' : ctx.shortTime);
+    const jamTiba = order.jamTiba || '';
+    const jamDiambil = order.jamDiambil || '';
+    const jamSelesai = order.jamSelesai || '';
+    const orderItems = Array.isArray(order.orders) ? order.orders : [];
+    const restoFromOrders = orderItems
+      .map((o) => o?.resto?.trim())
+      .filter((v): v is string => Boolean(v))
+      .join(' + ');
+    const resto = order.resto || restoFromOrders || (order.service === 'SPX' ? 'Order SPX Instant' : 'Order ShopeeFood');
+    const noPesanan = orderItems
+      .map((o) => o?.noPesanan?.trim())
+      .filter((v): v is string => Boolean(v))
+      .join('; ');
+    const jumlahOrder = Math.max(1, orderItems.length || 1);
+    const tip = Math.max(0, Math.round(order.tip ?? 0));
+    const totalRaw = Math.max(0, Math.round(order.total ?? order.tarif ?? 0));
+    const biayaPengantaran = Math.max(
+      0,
+      Math.round(order.biayaPengantaran ?? Math.max(0, totalRaw - tip))
+    );
+    const total = biayaPengantaran + tip;
+    const poin = Math.max(0, order.poin ?? 0);
+    const poinBonus = incentivePerPoint > 0 ? poin * incentivePerPoint : 0;
+    const durTotal = order.durasi?.total ?? order.durasiMenit ?? 0;
+    const rpPerJam =
+      typeof order.rpPerJam === 'number' && order.rpPerJam > 0
+        ? Math.round(order.rpPerJam)
+        : durTotal > 0 && order.sumber !== 'riwayat'
+        ? Math.round(((total + poinBonus) / durTotal) * 60)
+        : 0;
+
     const mapsUrl =
-      order.lat !== null && order.lng !== null
+      typeof order.lat === 'number' &&
+      Number.isFinite(order.lat) &&
+      typeof order.lng === 'number' &&
+      Number.isFinite(order.lng)
         ? buildMapsDirectionsUrl(order.lat, order.lng)
         : '-';
+    const safeMin = (val: unknown): number =>
+      typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.round(val)) : 0;
+
     lines.push(
       [
         index + 1,
-        ctx.dateKey,
-        ctx.timeString,
+        order.id,
+        tanggal,
+        jamDiterima || '-',
+        jamTiba || '-',
+        jamDiambil || '-',
+        jamSelesai || '-',
         order.service,
+        resto,
+        order.area || 'Bogor & Ciomas',
+        jumlahOrder,
+        noPesanan || '-',
+        order.gabungan ? 'Ya' : 'Tidak',
+        biayaPengantaran,
+        tip,
+        total,
+        poin,
+        order.cod ? 'Ya' : 'Tidak',
+        order.tagihTunai ?? 0,
+        safeMin(order.durasi?.menujuResto),
+        safeMin(order.durasi?.tunggu),
+        safeMin(order.durasi?.antar),
+        safeMin(durTotal),
+        rpPerJam,
+        order.label ?? '-',
+        order.sumber ?? 'riwayat',
+        order.lengkap ? 'Ya' : 'Tidak',
         order.lat ?? '-',
         order.lng ?? '-',
         mapsUrl,
+      ]
+        .map(escapeCsvField)
+        .join(',')
+    );
+  });
+
+  lines.push('');
+  lines.push('RIWAYAT PENILAIAN POPUP');
+  lines.push(
+    'No,ID,Tanggal,Jam,Mode,Resto,Tarif,Tip,Total,Estimasi (mnt),Aktual (mnt),Selisih (mnt),Rp/Jam,Label,Keputusan,Gabungan,COD,Trip Cocok'
+  );
+
+  const sortedEvals = [...popupEvaluations].sort((a, b) => b.timestamp - a.timestamp);
+  sortedEvals.forEach((ev, index) => {
+    const ctx = getWibClockContext(new Date(ev.timestamp));
+    const tanggal = ev.tanggal || ctx.dateKey;
+    const jam = ev.jam || ctx.shortTime;
+    const restoDisplay =
+      ev.restos && ev.restos.length > 0 ? ev.restos.join(' + ') : ev.resto || '-';
+    const total = Math.max(0, Math.round((ev.tarif ?? 0) + (ev.tip ?? 0)));
+    const hasActual =
+      typeof ev.actualDurasiMenit === 'number' && ev.actualDurasiMenit > 0;
+    const selisih = hasActual
+      ? Math.abs(ev.estimasiMenit - ev.actualDurasiMenit!)
+      : '-';
+
+    lines.push(
+      [
+        index + 1,
+        ev.id,
+        tanggal,
+        jam,
+        ev.mode,
+        restoDisplay,
+        ev.tarif ?? 0,
+        ev.tip ?? 0,
+        total,
+        ev.estimasiMenit,
+        hasActual ? ev.actualDurasiMenit! : '-',
+        selisih,
+        ev.rpPerJam,
+        ev.label,
+        ev.keputusan,
+        ev.gabungan ? 'Ya' : 'Tidak',
+        ev.cod ? 'Ya' : 'Tidak',
+        ev.matchedTripId ?? '-',
       ]
         .map(escapeCsvField)
         .join(',')
