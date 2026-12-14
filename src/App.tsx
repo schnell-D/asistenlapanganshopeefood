@@ -3,6 +3,7 @@ import { APIProvider } from '@vis.gl/react-google-maps';
 import { AnimatePresence, motion } from 'motion/react';
 import { BOGOR_CIOMAS_SPOTS } from './data/bogorSpots';
 import type {
+  AppSettings,
   DailyFinance,
   DailyFinanceHistoryEntry,
   GeoCoords,
@@ -17,6 +18,17 @@ import {
   generateCsvReport,
   getWibClockContext,
 } from './utils/fieldLogic';
+import { createStructuredOrder, migrateLegacyOrders } from './utils/homeDashboardLogic';
+import { compressScreenshotForGemini } from './utils/imageResize';
+import {
+  parseScreenshotWithGemini,
+  resolveGeminiApiKey,
+} from './utils/geminiScreenshotService';
+import {
+  applyConfirmedCandidatesToTrips,
+  evaluateCandidatesAgainstExisting,
+  type ScreenshotDraftCandidate,
+} from './utils/tripLogic';
 import {
   evaluateSpotHotspots,
   getRealtimeHourContext,
@@ -31,6 +43,7 @@ import {
   getInitialOrders,
   getInitialPersonalSpots,
   getInitialRestoNotes,
+  getInitialSettings,
   saveDarkModePreference,
   saveToStorage,
   upsertFinanceHistoryEntry,
@@ -38,10 +51,19 @@ import {
 } from './utils/storage';
 import { TopCockpit } from './components/TopCockpit';
 import { BottomNav } from './components/BottomNav';
+import { ChangelogModal } from './components/ChangelogModal';
 import { Toast, type ToastMessage } from './components/Toast';
+import { BerandaTab } from './components/BerandaTab';
 import { RadarSpotTab } from './components/RadarSpotTab';
 import { PolaRiwayatTab } from './components/PolaRiwayatTab';
 import { DompetBbmTab } from './components/DompetBbmTab';
+import { HistoriTab } from './components/HistoriTab';
+import { PengaturanTab } from './components/PengaturanTab';
+import { PlaceholderScreen } from './components/PlaceholderScreen';
+import {
+  ScreenshotConfirmModal,
+  type ImportModalState,
+} from './components/ScreenshotConfirmModal';
 import { UtilitasTab } from './components/UtilitasTab';
 
 const GOOGLE_MAPS_API_KEY =
@@ -58,18 +80,23 @@ export default function App() {
   const [now, setNow] = useState<Date>(() => new Date());
   const clock = useMemo(() => getWibClockContext(now), [now]);
 
-  const [activeTab, setActiveTab] = useState<TabId>('radar');
+  const [activeTab, setActiveTab] = useState<TabId>('beranda');
+  const [isChangelogOpen, setIsChangelogOpen] = useState<boolean>(false);
   const [rainMode, setRainMode] = useState<boolean>(() => getInitialModes().rainMode);
   const [homeMode, setHomeMode] = useState<boolean>(() => getInitialModes().homeMode);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => getInitialDarkMode());
 
-  const [orders, setOrders] = useState<OrderLog[]>(() => getInitialOrders());
+  const [settings, setSettings] = useState<AppSettings>(() => getInitialSettings());
+  const [orders, setOrders] = useState<OrderLog[]>(() => getInitialOrders(getInitialSettings()));
   const [personalSpots, setPersonalSpots] = useState<PersonalSpot[]>(() =>
     getInitialPersonalSpots()
   );
   const [restoNotes, setRestoNotes] = useState<RestoNote[]>(() => getInitialRestoNotes());
   const [finance, setFinance] = useState<DailyFinance>(() =>
-    getInitialFinance(getWibClockContext(new Date()).dateKey)
+    getInitialFinance(
+      getWibClockContext(new Date()).dateKey,
+      getInitialSettings().dailyTarget
+    )
   );
   const [financeHistory, setFinanceHistory] = useState<DailyFinanceHistoryEntry[]>(() =>
     getInitialFinanceHistory()
@@ -83,6 +110,8 @@ export default function App() {
   const [isLogging, setIsLogging] = useState<ServiceType | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [hasMapsQuotaError, setHasMapsQuotaError] = useState<boolean>(false);
+  const [importModal, setImportModal] = useState<ImportModalState>({ status: 'closed' });
+  const activeGeminiKey = useMemo(() => resolveGeminiApiKey(settings), [settings]);
 
   const realtimeHour = useMemo(() => getRealtimeHourContext(now), [now]);
   const minuteBucketKey = `${clock.dateKey}-${realtimeHour.hour}-${realtimeHour.minute}`;
@@ -139,6 +168,10 @@ export default function App() {
   }, [isDarkMode]);
 
   // Persist domain state
+  useEffect(() => {
+    saveToStorage('settings', settings);
+  }, [settings]);
+
   useEffect(() => {
     saveToStorage('modes', { rainMode, homeMode });
   }, [rainMode, homeMode]);
@@ -270,13 +303,16 @@ export default function App() {
       setCoords(freshCoords);
     }
     const timestamp = Date.now();
-    const newOrder: OrderLog = {
-      id: makeId(),
-      service,
-      timestamp,
-      lat: freshCoords?.lat ?? null,
-      lng: freshCoords?.lng ?? null,
-    };
+    const newOrder = createStructuredOrder(
+      {
+        id: makeId(),
+        service,
+        timestamp,
+        lat: freshCoords?.lat ?? null,
+        lng: freshCoords?.lng ?? null,
+      },
+      settings
+    );
     setOrders((prev) => [newOrder, ...prev]);
     setIsLogging(null);
 
@@ -313,6 +349,17 @@ export default function App() {
       ...patch,
       dateKey: clock.dateKey,
     }));
+    if (typeof patch.dailyTarget === 'number' && patch.dailyTarget >= 10000) {
+      setSettings((prev) => ({ ...prev, dailyTarget: patch.dailyTarget! }));
+    }
+  };
+
+  const handleUpdateSettings = (next: AppSettings) => {
+    setSettings(next);
+    setFinance((prev) => ({
+      ...prev,
+      dailyTarget: next.dailyTarget,
+    }));
   };
 
   const handleAddRestoNote = (note: Omit<RestoNote, 'id' | 'createdAt'>) => {
@@ -348,14 +395,121 @@ export default function App() {
       prev.filter((o) => getWibClockContext(new Date(o.timestamp)).dateKey !== clock.dateKey)
     );
     setFinance((prev) => ({
-      ...createDefaultFinance(clock.dateKey),
+      ...createDefaultFinance(clock.dateKey, settings.dailyTarget),
       dailyTarget: prev.dailyTarget,
     }));
     showToast('Data order & keuangan hari ini direset');
   };
 
+  const handleImportScreenshots = async (fileList: FileList) => {
+    if (!activeGeminiKey) {
+      setImportModal({ status: 'missing-key' });
+      return;
+    }
+
+    const allFiles = Array.from(fileList);
+    if (allFiles.length === 0) return;
+
+    const selectedFiles = allFiles.slice(0, 6);
+    if (allFiles.length > 6) {
+      showToast('Maksimal 6 screenshot per impor; 6 gambar pertama akan diproses.');
+    }
+
+    const collectedCandidates: ScreenshotDraftCandidate[] = [];
+    const errors: string[] = [];
+
+    for (let i = 0; i < selectedFiles.length; i++) {
+      const file = selectedFiles[i];
+      setImportModal({
+        status: 'processing',
+        currentIndex: i + 1,
+        totalFiles: selectedFiles.length,
+        currentFileName: file.name,
+        errors: [...errors],
+      });
+
+      try {
+        const resizedPayload = await compressScreenshotForGemini(file);
+        const extracted = await parseScreenshotWithGemini({
+          payload: resizedPayload,
+          apiKey: activeGeminiKey,
+          todayDateKey: clock.dateKey,
+        });
+        collectedCandidates.push(...extracted);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : `Gagal memproses "${file.name}".`;
+        errors.push(msg);
+      }
+    }
+
+    if (collectedCandidates.length === 0) {
+      setImportModal({ status: 'closed' });
+      showToast(errors[0] || 'Tidak ada data order yang berhasil dibaca dari screenshot.');
+      return;
+    }
+
+    const currentTrips = migrateLegacyOrders(orders, settings).orders;
+    const evaluated = evaluateCandidatesAgainstExisting(collectedCandidates, currentTrips);
+
+    setImportModal({
+      status: 'confirm',
+      candidates: evaluated,
+      errors,
+    });
+  };
+
+  const handleUpdateCandidate = (
+    draftId: string,
+    updater: (prev: ScreenshotDraftCandidate) => ScreenshotDraftCandidate
+  ) => {
+    setImportModal((prevState) => {
+      if (prevState.status !== 'confirm') return prevState;
+      const currentTrips = migrateLegacyOrders(orders, settings).orders;
+      const modified = prevState.candidates.map((item) =>
+        item.draftId === draftId ? updater(item) : item
+      );
+
+      // Preserve explicit inclusion toggles when the user manually clicked checkbox,
+      // while re-evaluating duplicate/merge badges if date/time/total/orderNo changed.
+      const reEvaluated = evaluateCandidatesAgainstExisting(modified, currentTrips).map(
+        (reItem, idx) => {
+          const prevItem = modified[idx];
+          const wasIncludedManuallyChanged =
+            prevItem.draftId === draftId &&
+            prevItem.included !== prevState.candidates[idx].included;
+          return wasIncludedManuallyChanged
+            ? { ...reItem, included: prevItem.included }
+            : reItem;
+        }
+      );
+
+      return {
+        ...prevState,
+        candidates: reEvaluated,
+      };
+    });
+  };
+
+  const handleSaveConfirmedImports = () => {
+    if (importModal.status !== 'confirm') return;
+    const currentTrips = migrateLegacyOrders(orders, settings).orders;
+    const result = applyConfirmedCandidatesToTrips(
+      importModal.candidates,
+      currentTrips,
+      settings
+    );
+    setOrders(result.nextTrips);
+    setImportModal({ status: 'closed' });
+    showToast(
+      `Tersimpan: ${result.addedCount} trip baru${
+        result.updatedCount > 0 ? `, ${result.updatedCount} Riwayat dilengkapi` : ''
+      }${result.skippedCount > 0 ? ` (${result.skippedCount} dilewati)` : ''}.`
+    );
+  };
+
   const appShell = (
-    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-[#111111] dark:text-white">
       {hasMapsQuotaError && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>
@@ -381,6 +535,8 @@ export default function App() {
         onToggleRain={handleToggleRain}
         onToggleHome={handleToggleHome}
         onQuickLog={handleQuickLog}
+        onOpenChangelog={() => setIsChangelogOpen(true)}
+        onGoHome={() => setActiveTab('beranda')}
       />
 
       <main className="mx-auto max-w-6xl px-3 pb-24 pt-4 sm:px-6 sm:pt-6">
@@ -395,6 +551,20 @@ export default function App() {
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
           >
+            {activeTab === 'beranda' && (
+              <BerandaTab
+                orders={orders}
+                finance={finance}
+                settings={settings}
+                todayDateKey={clock.dateKey}
+                currentHourWib={clock.hour}
+                hasGeminiApiKey={Boolean(activeGeminiKey)}
+                onNavigate={setActiveTab}
+                onImportScreenshots={handleImportScreenshots}
+                onMissingGeminiKey={() => setImportModal({ status: 'missing-key' })}
+              />
+            )}
+
             {activeTab === 'radar' && (
               <RadarSpotTab
                 hotspots={hotspotEvaluations}
@@ -432,7 +602,35 @@ export default function App() {
               <DompetBbmTab
                 finance={finance}
                 financeHistory={financeHistory}
+                settings={settings}
                 onUpdateFinance={handleUpdateFinance}
+              />
+            )}
+
+            {activeTab === 'histori' && (
+              <HistoriTab
+                orders={orders}
+                settings={settings}
+                todayDateKey={clock.dateKey}
+                onDeleteTrip={handleDeleteOrder}
+                onBackHome={() => setActiveTab('beranda')}
+              />
+            )}
+
+            {activeTab === 'statistik' && (
+              <PlaceholderScreen
+                title="Statistik"
+                onBackHome={() => setActiveTab('beranda')}
+              />
+            )}
+
+            {activeTab === 'pengaturan' && (
+              <PengaturanTab
+                settings={settings}
+                onUpdateSettings={handleUpdateSettings}
+                onOpenUtilitas={() => setActiveTab('utilitas')}
+                onBackHome={() => setActiveTab('beranda')}
+                onNotify={showToast}
               />
             )}
 
@@ -454,6 +652,22 @@ export default function App() {
         </AnimatePresence>
       </main>
 
+      <ChangelogModal
+        isOpen={isChangelogOpen}
+        onClose={() => setIsChangelogOpen(false)}
+      />
+      <ScreenshotConfirmModal
+        state={importModal}
+        todayDateKey={clock.dateKey}
+        settings={settings}
+        onUpdateCandidate={handleUpdateCandidate}
+        onSaveAll={handleSaveConfirmedImports}
+        onCancel={() => setImportModal({ status: 'closed' })}
+        onOpenSettings={() => {
+          setImportModal({ status: 'closed' });
+          setActiveTab('pengaturan');
+        }}
+      />
       <Toast toast={toast} />
       <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
     </div>

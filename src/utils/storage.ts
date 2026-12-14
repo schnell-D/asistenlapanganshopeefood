@@ -1,12 +1,18 @@
 import type {
+  AppSettings,
   DailyFinance,
   DailyFinanceHistoryEntry,
   GeoCoords,
-  OrderLog,
   PersonalSpot,
   RestoNote,
+  StructuredOrderLog,
 } from '../types/field';
 import { calculateDailyNetProfit } from './fieldLogic';
+import {
+  DEFAULT_APP_SETTINGS,
+  migrateLegacyOrders,
+  migrateSavedSettings,
+} from './homeDashboardLogic';
 
 const KEYS = {
   orders: 'sf_field_orders_v1',
@@ -16,6 +22,7 @@ const KEYS = {
   restoNotes: 'sf_field_resto_notes_v1',
   modes: 'sf_field_modes_v1',
   theme: 'sf_field_theme_v1',
+  settings: 'sf_field_settings_v1',
 } as const;
 
 export interface SavedModes {
@@ -41,7 +48,19 @@ export function saveToStorage<T>(key: keyof typeof KEYS, value: T): void {
   }
 }
 
-export function createDefaultFinance(dateKey: string): DailyFinance {
+export function getInitialSettings(): AppSettings {
+  const saved = loadFromStorage<Partial<AppSettings> | null>('settings', null);
+  const { settings, migrated } = migrateSavedSettings(saved);
+  if (migrated && saved !== null) {
+    saveToStorage('settings', settings);
+  }
+  return settings;
+}
+
+export function createDefaultFinance(
+  dateKey: string,
+  defaultTarget: number = DEFAULT_APP_SETTINGS.dailyTarget
+): DailyFinance {
   return {
     dateKey,
     grossIncome: 0,
@@ -49,14 +68,21 @@ export function createDefaultFinance(dateKey: string): DailyFinance {
     fuelCost: 0,
     foodCost: 0,
     parkingCost: 0,
-    dailyTarget: 150000,
+    dailyTarget: defaultTarget,
     codCash: 0,
     codDeposit: 0,
   };
 }
 
-export function getInitialOrders(): OrderLog[] {
-  return loadFromStorage<OrderLog[]>('orders', []);
+export function getInitialOrders(settings?: AppSettings): StructuredOrderLog[] {
+  const raw = loadFromStorage<unknown[]>('orders', []);
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const activeSettings = settings ?? getInitialSettings();
+  const { orders, migrated } = migrateLegacyOrders(raw, activeSettings);
+  if (migrated) {
+    saveToStorage('orders', orders);
+  }
+  return orders;
 }
 
 export function getInitialPersonalSpots(): PersonalSpot[] {
@@ -95,9 +121,12 @@ export function upsertFinanceHistoryEntry(
     .slice(0, 30);
 }
 
-export function getInitialFinance(todayDateKey: string): DailyFinance {
+export function getInitialFinance(
+  todayDateKey: string,
+  defaultTarget: number = DEFAULT_APP_SETTINGS.dailyTarget
+): DailyFinance {
   const saved = loadFromStorage<DailyFinance | null>('finance', null);
-  if (!saved) return createDefaultFinance(todayDateKey);
+  if (!saved) return createDefaultFinance(todayDateKey, defaultTarget);
   if (saved.dateKey !== todayDateKey) {
     // Archive previous day's saved finance into history before rolling over
     if (
@@ -112,8 +141,8 @@ export function getInitialFinance(todayDateKey: string): DailyFinance {
     }
     // Keep user's preferred daily target and COD balance when rolling to a new day
     return {
-      ...createDefaultFinance(todayDateKey),
-      dailyTarget: saved.dailyTarget || 150000,
+      ...createDefaultFinance(todayDateKey, defaultTarget),
+      dailyTarget: saved.dailyTarget || defaultTarget,
       codCash: saved.codCash || 0,
       codDeposit: saved.codDeposit || 0,
     };
@@ -121,6 +150,7 @@ export function getInitialFinance(todayDateKey: string): DailyFinance {
   return {
     yesterdayIncentive: 0,
     ...saved,
+    dailyTarget: saved.dailyTarget || defaultTarget,
   };
 }
 
@@ -129,9 +159,9 @@ export function getInitialDarkMode(): boolean {
     const saved = window.localStorage.getItem(KEYS.theme);
     if (saved === 'dark') return true;
     if (saved === 'light') return false;
-    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    return true;
   } catch {
-    return false;
+    return true;
   }
 }
 

@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { APP_VERSION, CHANGELOG } from '../version';
+import {
+  DEFAULT_APP_SETTINGS,
+  calculateOrderMetrics,
+  classifyOrderLabel,
+  computeHomeDashboardStats,
+  createStructuredOrder,
+  migrateLegacyOrders,
+  migrateSavedSettings,
+  sanitizeSettings,
+} from './homeDashboardLogic';
+
+test('version system exposes APP_VERSION 1.1 and structured CHANGELOG', () => {
+  assert.equal(APP_VERSION, '1.1');
+  assert.ok(CHANGELOG.length >= 2);
+  assert.equal(CHANGELOG[0].version, '1.1');
+  assert.equal(CHANGELOG[1].version, '1.0');
+  assert.ok(CHANGELOG[0].changes.length >= 3);
+});
+
+test('DEFAULT_APP_SETTINGS uses 20000/24000 thresholds and migrateSavedSettings upgrades legacy 25000/35000', () => {
+  assert.equal(DEFAULT_APP_SETTINGS.fuelPricePerLiter, 10000);
+  assert.equal(DEFAULT_APP_SETTINGS.fuelKmPerLiter, 40);
+  assert.equal(DEFAULT_APP_SETTINGS.dailyTarget, 500000);
+  assert.equal(DEFAULT_APP_SETTINGS.bagusRpPerHour, 20000);
+  assert.equal(DEFAULT_APP_SETTINGS.emasRpPerHour, 24000);
+  assert.equal(DEFAULT_APP_SETTINGS.incentivePerPoint, 0);
+
+  // Legacy user still on 1.0 default (25000/35000) gets auto-upgraded
+  const upgraded = migrateSavedSettings({
+    fuelPricePerLiter: 10000,
+    fuelKmPerLiter: 40,
+    dailyTarget: 500000,
+    bagusRpPerHour: 25000,
+    emasRpPerHour: 35000,
+    incentivePerPoint: 0,
+  });
+  assert.equal(upgraded.migrated, true);
+  assert.equal(upgraded.settings.bagusRpPerHour, 20000);
+  assert.equal(upgraded.settings.emasRpPerHour, 24000);
+
+  // User who explicitly chose custom thresholds retains them
+  const custom = migrateSavedSettings({
+    bagusRpPerHour: 22000,
+    emasRpPerHour: 30000,
+    geminiApiKey: 'AIzaTestKey123',
+  });
+  assert.equal(custom.settings.bagusRpPerHour, 22000);
+  assert.equal(custom.settings.emasRpPerHour, 30000);
+  assert.equal(custom.settings.geminiApiKey, 'AIzaTestKey123');
+
+  const sanitized = sanitizeSettings({
+    fuelPricePerLiter: -500,
+    fuelKmPerLiter: 0,
+    dailyTarget: 600000,
+    bagusRpPerHour: 30000,
+    emasRpPerHour: 20000, // clamped to >= bagusRpPerHour
+    incentivePerPoint: 500,
+  });
+  assert.equal(sanitized.fuelPricePerLiter, 10000);
+  assert.equal(sanitized.fuelKmPerLiter, 40);
+  assert.equal(sanitized.dailyTarget, 600000);
+  assert.equal(sanitized.bagusRpPerHour, 30000);
+  assert.equal(sanitized.emasRpPerHour, 30000);
+  assert.equal(sanitized.incentivePerPoint, 500);
+});
+
+test('classifyOrderLabel and calculateOrderMetrics categorize EMAS, BAGUS, and SAMPAH with new 20k/24k thresholds', () => {
+  assert.equal(classifyOrderLabel(24000, DEFAULT_APP_SETTINGS), 'EMAS');
+  assert.equal(classifyOrderLabel(23999, DEFAULT_APP_SETTINGS), 'BAGUS');
+  assert.equal(classifyOrderLabel(20000, DEFAULT_APP_SETTINGS), 'BAGUS');
+  assert.equal(classifyOrderLabel(19999, DEFAULT_APP_SETTINGS), 'SAMPAH');
+
+  const m = calculateOrderMetrics(
+    { tarif: 12000, poin: 2, durasiMenit: 20 },
+    { ...DEFAULT_APP_SETTINGS, incentivePerPoint: 1000 }
+  );
+  assert.equal(m.rpPerJam, 42000);
+  assert.equal(m.label, 'EMAS');
+});
+
+test('migrateLegacyOrders converts legacy records to full Trip structure without losing fields', () => {
+  const legacyRaw = [
+    {
+      id: 'legacy-1',
+      service: 'Food',
+      timestamp: new Date('2026-12-13T05:15:00Z').getTime(), // 12:15 WIB on 2026-12-13
+      lat: -6.5979,
+      lng: 106.7621,
+    },
+    {
+      id: 'legacy-2',
+      service: 'SPX',
+      timestamp: new Date('2026-12-13T08:40:00Z').getTime(), // 15:40 WIB
+      lat: null,
+      lng: null,
+    },
+  ];
+
+  const result = migrateLegacyOrders(legacyRaw, DEFAULT_APP_SETTINGS);
+  assert.equal(result.migrated, true);
+  assert.equal(result.orders.length, 2);
+
+  assert.equal(result.orders[0].tanggal, '2026-12-13');
+  assert.equal(result.orders[0].jamDiterima, '12:15');
+  assert.equal(result.orders[0].area, 'Ciomas & Pagelaran');
+  assert.equal(result.orders[0].resto, 'Order ShopeeFood');
+  assert.equal(result.orders[0].total, 0);
+  assert.equal(result.orders[0].sumber, 'riwayat');
+  assert.equal(result.orders[0].lengkap, false);
+  assert.equal(result.orders[0].label, null);
+
+  assert.equal(result.orders[1].jamDiterima, '15:40');
+  assert.equal(result.orders[1].area, 'Bogor & Ciomas');
+
+  // Re-running migration on already structured trips must report migrated: false
+  const secondPass = migrateLegacyOrders(result.orders, DEFAULT_APP_SETTINGS);
+  assert.equal(secondPass.migrated, false);
+});
+
+test('computeHomeDashboardStats counts DITERIMA as trips and ORDER as individual orders (including gabungan)', () => {
+  const settings = { ...DEFAULT_APP_SETTINGS, dailyTarget: 500000, incentivePerPoint: 1000 };
+  const orders = [
+    createStructuredOrder(
+      {
+        id: 't1',
+        service: 'Food',
+        timestamp: new Date('2026-12-13T03:10:00Z').getTime(), // 10:10 WIB
+        lat: -6.594,
+        lng: 106.795,
+        tarif: 22000,
+        poin: 2,
+        durasiMenit: 30, // (22000 + 2000)/30*60 = 48000 -> EMAS
+        gabungan: true,
+        orders: [
+          { noPesanan: '#194', resto: 'Mie Gacoan' },
+          { noPesanan: '#195', resto: 'Mixue' },
+        ],
+      },
+      settings
+    ),
+    createStructuredOrder(
+      {
+        id: 't2',
+        service: 'Food',
+        timestamp: new Date('2026-12-13T05:30:00Z').getTime(), // 12:30 WIB
+        lat: -6.598,
+        lng: 106.762,
+        resto: 'Bakso Seuseupan',
+        tarif: 11000,
+        poin: 0,
+        durasiMenit: 30, // 22000/hr -> BAGUS (under new 20k/24k)
+      },
+      settings
+    ),
+    createStructuredOrder(
+      {
+        id: 't3',
+        service: 'Food',
+        timestamp: new Date('2026-12-12T05:30:00Z').getTime(), // Yesterday
+        lat: null,
+        lng: null,
+        tarif: 20000,
+        durasiMenit: 20,
+      },
+      settings
+    ),
+  ];
+
+  const dashboard = computeHomeDashboardStats({
+    orders,
+    finance: {
+      dateKey: '2026-12-13',
+      grossIncome: 0,
+      yesterdayIncentive: 0,
+      fuelCost: 0,
+      foodCost: 0,
+      parkingCost: 0,
+      dailyTarget: 500000,
+      codCash: 0,
+      codDeposit: 0,
+    },
+    settings,
+    todayDateKey: '2026-12-13',
+    currentHourWib: 14,
+  });
+
+  // 22000 + 2000 + 11000 = 35000
+  assert.equal(dashboard.todayIncomeRp, 35000);
+  assert.equal(dashboard.stats.diterima, 2); // 2 trips
+  assert.equal(dashboard.stats.order, 3); // 2 orders in gabungan + 1 single order
+  assert.equal(dashboard.stats.emas, 1);
+  assert.equal(dashboard.stats.bagus, 1);
+  assert.equal(dashboard.remainingRp, 465000);
+
+  const hour10 = dashboard.hourlySeries.find((p) => p.hour === 10);
+  const hour12 = dashboard.hourlySeries.find((p) => p.hour === 12);
+  assert.equal(hour10?.incomeRp, 24000);
+  assert.equal(hour12?.incomeRp, 11000);
+});

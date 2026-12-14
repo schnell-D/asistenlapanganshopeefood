@@ -267,8 +267,16 @@ export function evaluateTripEfficiency(input: TripEvalInput): TripEvalResult {
   const distanceKm = Math.max(0, input.distanceKm);
   const fare = Math.max(0, input.fare);
   const parking = Math.max(0, input.parking);
+  const kmPerLiter =
+    input.fuelKmPerLiter && input.fuelKmPerLiter > 0
+      ? input.fuelKmPerLiter
+      : FUEL_KM_PER_LITER;
+  const pricePerLiter =
+    input.fuelPricePerLiter && input.fuelPricePerLiter > 0
+      ? input.fuelPricePerLiter
+      : PERTALITE_PRICE_PER_LITER;
 
-  const fuelCost = Math.round((distanceKm / FUEL_KM_PER_LITER) * PERTALITE_PRICE_PER_LITER);
+  const fuelCost = Math.round((distanceKm / kmPerLiter) * pricePerLiter);
   const netProfit = Math.round(fare - fuelCost - parking);
   const profitPerKm = distanceKm > 0 ? Math.round(netProfit / distanceKm) : 0;
 
@@ -286,7 +294,7 @@ export function evaluateTripEfficiency(input: TripEvalInput): TripEvalResult {
   } else if (netProfit >= 6000 && profitPerKm >= 2200) {
     status = 'cuan';
     label = 'Layak / Cuan';
-    summary = 'Margin bersih sehat dan efisien untuk bensin motor matic 115cc.';
+    summary = `Margin bersih sehat dan efisien (${kmPerLiter} km/L).`;
   } else {
     status = 'standar';
     label = 'Standar';

@@ -2,11 +2,39 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const mapsApiKey = (
+    env.VITE_GOOGLE_MAPS_API_KEY ||
+    process.env.VITE_GOOGLE_MAPS_API_KEY ||
+    env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
+    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
+    env.GOOGLE_MAPS_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    ''
+  ).trim();
+
+  const geminiApiKey = (
+    env.VITE_GEMINI_API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
+    env.GEMINI_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    ''
+  ).trim();
+
+  const defineMap: Record<string, string> = {};
+  if (mapsApiKey) {
+    defineMap['import.meta.env.VITE_GOOGLE_MAPS_API_KEY'] = JSON.stringify(mapsApiKey);
+  }
+  if (geminiApiKey) {
+    defineMap['import.meta.env.VITE_GEMINI_API_KEY'] = JSON.stringify(geminiApiKey);
+  }
+
   return {
+    ...(Object.keys(defineMap).length > 0 ? { define: defineMap } : {}),
     plugins: [
       react(),
       tailwindcss(),
@@ -49,6 +77,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
@@ -96,8 +125,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -107,7 +136,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

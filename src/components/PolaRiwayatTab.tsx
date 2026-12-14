@@ -32,38 +32,38 @@ export const PolaRiwayatTab: React.FC<PolaRiwayatTabProps> = ({
       {/* 1. Jam Tersibuk Akun Summary (1st on mobile, Top-Left on desktop) */}
       <section
         aria-labelledby="pattern-summary-heading"
-        className="order-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
+        className="order-1 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
       >
         <div className="flex items-center gap-2">
-          <BarChart3 className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+          <BarChart3 className="h-5 w-5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
           <h2
             id="pattern-summary-heading"
-            className="text-base font-bold text-slate-900 dark:text-zinc-50"
+            className="text-base font-bold text-slate-900 dark:text-white"
           >
             Jam Tersibuk Akun
           </h2>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3">
-          <div className="rounded-xl bg-slate-100/80 p-3.5 dark:bg-zinc-800/60">
-            <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+          <div className="rounded-2xl bg-slate-100/80 p-3.5 dark:bg-[#111111]">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
               Total Order Hari Ini
             </p>
             <p
               data-testid="today-order-total"
-              className="font-mono-num mt-1 text-3xl font-bold text-slate-900 dark:text-zinc-50"
+              className="font-mono-num mt-1 text-3xl font-bold text-slate-900 dark:text-white"
             >
               {summary.totalToday}
             </p>
           </div>
 
-          <div className="rounded-xl bg-slate-100/80 p-3.5 dark:bg-zinc-800/60">
-            <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+          <div className="rounded-2xl bg-slate-100/80 p-3.5 dark:bg-[#111111]">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
               Jam Paling Produktif
             </p>
             <p
               data-testid="peak-hour-range"
-              className="font-mono-num mt-1.5 whitespace-nowrap text-[13px] font-bold text-[#EE4D2D] dark:text-[#FF7A59] sm:text-base"
+              className="font-mono-num mt-1.5 whitespace-nowrap text-[13px] font-bold text-[#EE4D2D] dark:text-[#C6FF4A] sm:text-base"
             >
               {summary.peakHourRange}
             </p>
@@ -126,14 +126,14 @@ export const PolaRiwayatTab: React.FC<PolaRiwayatTabProps> = ({
       {/* 3. Daftar Riwayat Order Masuk (3rd on mobile, Bottom-Left on desktop) */}
       <section
         aria-labelledby="order-history-heading"
-        className="order-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-2"
+        className="order-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-2"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Clock className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+            <Clock className="h-5 w-5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
             <h2
               id="order-history-heading"
-              className="text-base font-bold text-slate-900 dark:text-zinc-50"
+              className="text-base font-bold text-slate-900 dark:text-white"
             >
               Riwayat Order Masuk
             </h2>

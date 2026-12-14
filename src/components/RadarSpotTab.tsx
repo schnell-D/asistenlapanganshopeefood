@@ -224,14 +224,14 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
         {/* 1. Smart Rotation Timer Card */}
         <section
           aria-labelledby="timer-heading"
-          className="order-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
+          className="order-1 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <Timer className="h-5 w-5 shrink-0 text-[#EE4D2D]" aria-hidden="true" />
+              <Timer className="h-5 w-5 shrink-0 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
               <h2
                 id="timer-heading"
-                className="truncate text-[15px] font-bold text-slate-900 dark:text-zinc-50 sm:text-base"
+                className="truncate text-[15px] font-bold text-slate-900 dark:text-white sm:text-base"
               >
                 Timer Rotasi
               </h2>
@@ -369,13 +369,13 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
         {/* 3. Save Personal Gacor Spot Section */}
         <section
           aria-labelledby="save-spot-heading"
-          className="order-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-2"
+          className="order-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-2"
         >
           <div className="flex items-center gap-2">
-            <BookmarkPlus className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+            <BookmarkPlus className="h-5 w-5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
             <h2
               id="save-spot-heading"
-              className="text-base font-bold text-slate-900 dark:text-zinc-50"
+              className="text-base font-bold text-slate-900 dark:text-white"
             >
               Simpan Spot Gacor Pribadi
             </h2>
@@ -555,10 +555,10 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                 return (
                   <article
                     key={spot.id}
-                    className={`rounded-2xl border p-4 shadow-xs transition-all duration-200 ${
+                    className={`rounded-3xl border p-4 shadow-xs transition-all duration-200 ${
                       isAnchored
-                        ? 'border-[#EE4D2D]/60 bg-white dark:border-[#FF7A59]/50 dark:bg-zinc-900'
-                        : 'border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'
+                        ? 'border-[#EE4D2D]/60 bg-white dark:border-[#C6FF4A]/50 dark:bg-[#1A1A1A]'
+                        : 'border-slate-200 bg-white dark:border-white/[0.08] dark:bg-[#1A1A1A]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">

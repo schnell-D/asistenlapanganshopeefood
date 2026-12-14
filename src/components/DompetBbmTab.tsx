@@ -10,18 +10,20 @@ import {
   Target,
   Wallet,
 } from 'lucide-react';
-import type { DailyFinance, DailyFinanceHistoryEntry } from '../types/field';
+import type { AppSettings, DailyFinance, DailyFinanceHistoryEntry } from '../types/field';
 import {
   calculateDailyNetProfit,
   estimateYesterdayIncentiveFromTrips,
   evaluateTripEfficiency,
   formatRupiah,
 } from '../utils/fieldLogic';
+import { DEFAULT_APP_SETTINGS } from '../utils/homeDashboardLogic';
 import { WeeklyIncomeChartCard } from './WeeklyIncomeChartCard';
 
 interface DompetBbmTabProps {
   finance: DailyFinance;
   financeHistory: DailyFinanceHistoryEntry[];
+  settings?: AppSettings;
   onUpdateFinance: (patch: Partial<DailyFinance>) => void;
 }
 
@@ -39,6 +41,7 @@ function parseDecimalInput(raw: string): number {
 export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
   finance,
   financeHistory,
+  settings = DEFAULT_APP_SETTINGS,
   onUpdateFinance,
 }) => {
   // Trip Efficiency Calculator State
@@ -61,6 +64,8 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
     distanceKm: parseDecimalInput(distanceRaw),
     fare: parseNumericInput(fareRaw),
     parking: parseNumericInput(parkingRaw),
+    fuelKmPerLiter: settings.fuelKmPerLiter,
+    fuelPricePerLiter: settings.fuelPricePerLiter,
   });
 
   const statusStyles = {
@@ -88,14 +93,14 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
       {/* Left: Pelacak Laba Bersih Harian */}
       <section
         aria-labelledby="daily-profit-heading"
-        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:col-span-6"
+        className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:col-span-6"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Wallet className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+            <Wallet className="h-5 w-5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
             <h2
               id="daily-profit-heading"
-              className="text-base font-bold text-slate-900 dark:text-zinc-50"
+              className="text-base font-bold text-slate-900 dark:text-white"
             >
               Pelacak Laba Bersih Harian
             </h2>
@@ -104,18 +109,18 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
           <button
             type="button"
             onClick={() => setIsEditingTarget((v) => !v)}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#111111] dark:text-zinc-200 dark:hover:bg-white/10"
           >
-            <Target className="h-3.5 w-3.5 text-[#EE4D2D]" aria-hidden="true" />
+            <Target className="h-3.5 w-3.5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
             <span>{isEditingTarget ? 'Selesai' : 'Ubah Target'}</span>
           </button>
         </div>
 
         {/* Net Profit & Target Progress Banner */}
-        <div className="mt-4 rounded-xl bg-slate-100/80 p-4 dark:bg-zinc-800/60">
+        <div className="mt-4 rounded-2xl bg-slate-100/80 p-4 dark:bg-[#111111]">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                 Total Dibawa Pulang Hari Ini
               </p>
               <p
@@ -123,7 +128,7 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
                 className={`font-mono-num mt-0.5 text-3xl font-bold ${
                   profit.netProfit < 0
                     ? 'text-red-600 dark:text-red-400'
-                    : 'text-slate-900 dark:text-zinc-50'
+                    : 'text-slate-900 dark:text-white'
                 }`}
               >
                 {formatRupiah(profit.netProfit)}
@@ -131,12 +136,12 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
             </div>
 
             <div className="text-right">
-              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                 Progres Target ({formatRupiah(finance.dailyTarget)})
               </p>
               <p
                 data-testid="target-progress-percent"
-                className="font-mono-num mt-0.5 text-lg font-bold text-[#EE4D2D] dark:text-[#FF7A59]"
+                className="font-mono-num mt-0.5 text-lg font-extrabold text-[#EE4D2D] dark:text-[#C6FF4A]"
               >
                 {profit.progressPercent}%
               </p>
@@ -145,10 +150,10 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
 
           <div
             aria-hidden="true"
-            className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800"
+            className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10"
           >
             <div
-              className="h-full rounded-full bg-[#EE4D2D] transition-all duration-300"
+              className="h-full rounded-full bg-[#EE4D2D] transition-all duration-300 dark:bg-[#C6FF4A]"
               style={{ width: `${profit.progressPercent}%` }}
             />
           </div>
@@ -462,21 +467,24 @@ export const DompetBbmTab: React.FC<DompetBbmTabProps> = ({
       {/* Right: Kalkulator Efisiensi Trip */}
       <section
         aria-labelledby="trip-calc-heading"
-        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:col-span-6"
+        className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:col-span-6"
       >
         <div className="flex items-center gap-2">
-          <Calculator className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+          <Calculator className="h-5 w-5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
           <h2
             id="trip-calc-heading"
-            className="text-base font-bold text-slate-900 dark:text-zinc-50"
+            className="text-base font-bold text-slate-900 dark:text-white"
           >
             Kalkulator Efisiensi Trip (Cek Cuan / Boncos)
           </h2>
         </div>
 
         <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">
-          <Fuel className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Asumsi motor matic 115cc: 1 liter / 42 km · Pertalite Rp10.000/L</span>
+          <Fuel className="h-3.5 w-3.5 shrink-0 text-[#C6FF4A]" aria-hidden="true" />
+          <span>
+            Setelan aktif: 1 liter / {settings.fuelKmPerLiter} km · BBM{' '}
+            {formatRupiah(settings.fuelPricePerLiter)}/L
+          </span>
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">

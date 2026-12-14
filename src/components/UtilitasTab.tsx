@@ -95,13 +95,13 @@ export const UtilitasTab: React.FC<UtilitasTabProps> = ({
         {/* Nearby Facilities */}
         <section
           aria-labelledby="facilities-heading"
-          className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5"
+          className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5"
         >
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2
                 id="facilities-heading"
-                className="text-base font-bold text-slate-900 dark:text-zinc-50"
+                className="text-base font-bold text-slate-900 dark:text-white"
               >
                 Pintasan Fasilitas Terdekat
               </h2>
@@ -151,13 +151,13 @@ export const UtilitasTab: React.FC<UtilitasTabProps> = ({
         {/* Pengaturan Data & Tampilan */}
         <section
           aria-labelledby="settings-heading"
-          className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5"
+          className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5"
         >
           <h2
             id="settings-heading"
-            className="text-base font-bold text-slate-900 dark:text-zinc-50"
+            className="text-base font-bold text-slate-900 dark:text-white"
           >
-            Pengaturan &amp; Data Lapangan
+            Tampilan &amp; Ekspor Data
           </h2>
 
           <div className="mt-3.5 space-y-2.5">
@@ -234,13 +234,13 @@ export const UtilitasTab: React.FC<UtilitasTabProps> = ({
       {/* Right Column: Catatan Resto Pribadi */}
       <section
         aria-labelledby="resto-notes-heading"
-        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5 lg:col-span-7"
+        className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:col-span-7"
       >
         <div className="flex items-center gap-2">
-          <Store className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
+          <Store className="h-5 w-5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
           <h2
             id="resto-notes-heading"
-            className="text-base font-bold text-slate-900 dark:text-zinc-50"
+            className="text-base font-bold text-slate-900 dark:text-white"
           >
             Catatan Resto Pribadi
           </h2>

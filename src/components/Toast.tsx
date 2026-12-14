@@ -26,10 +26,10 @@ export const Toast: React.FC<ToastProps> = ({ toast }) => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="flex items-center gap-2 rounded-xl border border-slate-800/10 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-lg dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-950 sm:text-sm"
+            className="flex items-center gap-2 rounded-2xl border border-[#C6FF4A]/40 bg-[#1A1A1A] px-4 py-2.5 text-xs font-bold text-white shadow-xl sm:text-sm"
           >
             <CheckCircle2
-              className="h-4 w-4 shrink-0 text-[#EE4D2D]"
+              className="h-4 w-4 shrink-0 text-[#C6FF4A]"
               aria-hidden="true"
             />
             <span>{toast.text}</span>
