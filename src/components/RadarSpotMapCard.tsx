@@ -682,63 +682,63 @@ export const RadarSpotMapCard: React.FC<RadarSpotMapCardProps> = ({
               );
             })}
           </div>
-        </div>
 
-        {/* Floating Top-Right Layers Button & Popover */}
-        <div className="absolute right-2.5 top-[102px] z-[850] flex flex-col items-end gap-2 sm:right-3 sm:top-[106px]">
-          <button
-            type="button"
-            data-testid="radar-map-layers-btn"
-            onClick={() => setLayersOpen((v) => !v)}
-            aria-expanded={layersOpen}
-            aria-label="Ubah tampilan lapisan peta"
-            title="Lapisan Peta"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-[#1A1A1A]/95 text-[#C6FF4A] shadow-md transition hover:bg-[#252525] active:scale-95"
-          >
-            <Layers className="h-4.5 w-4.5" aria-hidden="true" />
-          </button>
-
-          {layersOpen && (
-            <div
-              data-testid="radar-layers-popover"
-              className="w-52 rounded-2xl border border-slate-200 bg-white/98 p-3 shadow-xl backdrop-blur-xs dark:border-zinc-700 dark:bg-zinc-900/98"
+          {/* Layers Button & Popover aligned cleanly beneath filter chips */}
+          <div className="pointer-events-auto flex flex-col items-end gap-2 self-end">
+            <button
+              type="button"
+              data-testid="radar-map-layers-btn"
+              onClick={() => setLayersOpen((v) => !v)}
+              aria-expanded={layersOpen}
+              aria-label="Ubah tampilan lapisan peta"
+              title="Lapisan Peta"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-[#1A1A1A]/95 text-[#C6FF4A] shadow-md transition hover:bg-[#252525] active:scale-95"
             >
-              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
-                Lapisan Peta
-              </p>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                {(['standard', 'satellite'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    data-testid={`radar-layer-${mode}`}
-                    onClick={() => setLayerMode(mode)}
-                    aria-pressed={layerMode === mode}
-                    className={`min-h-[34px] rounded-xl px-2 py-1 text-xs font-bold transition ${
-                      layerMode === mode
-                        ? 'bg-[#C6FF4A] text-[#111111]'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300'
-                    }`}
-                  >
-                    {OSM_TILE_LAYERS[mode].label}
-                  </button>
-                ))}
-              </div>
+              <Layers className="h-4.5 w-4.5" aria-hidden="true" />
+            </button>
 
-              <div className="mt-2.5 border-t border-slate-100 pt-2.5 dark:border-zinc-800">
-                <a
-                  href={buildGoogleMapsTrafficUrl(focusCenter.lat, focusCenter.lng)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="check-traffic-link"
-                  className="flex min-h-[34px] w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
-                >
-                  <span>Cek Lalu Lintas</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#EE4D2D]" aria-hidden="true" />
-                </a>
+            {layersOpen && (
+              <div
+                data-testid="radar-layers-popover"
+                className="w-52 rounded-2xl border border-slate-200 bg-white/98 p-3 shadow-xl backdrop-blur-xs dark:border-zinc-700 dark:bg-zinc-900/98"
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+                  Lapisan Peta
+                </p>
+                <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                  {(['standard', 'satellite'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      data-testid={`radar-layer-${mode}`}
+                      onClick={() => setLayerMode(mode)}
+                      aria-pressed={layerMode === mode}
+                      className={`min-h-[34px] rounded-xl px-2 py-1 text-xs font-bold transition ${
+                        layerMode === mode
+                          ? 'bg-[#C6FF4A] text-[#111111]'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300'
+                      }`}
+                    >
+                      {OSM_TILE_LAYERS[mode].label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-2.5 border-t border-slate-100 pt-2.5 dark:border-zinc-800">
+                  <a
+                    href={buildGoogleMapsTrafficUrl(focusCenter.lat, focusCenter.lng)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="check-traffic-link"
+                    className="flex min-h-[34px] w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                  >
+                    <span>Cek Lalu Lintas</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#EE4D2D]" aria-hidden="true" />
+                  </a>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Floating Bottom-Right Zoom + GPS Target + Quick Directions Stack (above Leaflet attribution) */}
