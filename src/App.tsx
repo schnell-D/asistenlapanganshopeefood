@@ -26,9 +26,11 @@ import {
 import { createStructuredOrder, migrateLegacyOrders } from './utils/homeDashboardLogic';
 import { compressScreenshotForGemini } from './utils/imageResize';
 import {
+  formatGeminiErrorDetails,
   parsePopupScreenshotWithGemini,
   parseScreenshotWithGemini,
   resolveGeminiApiKey,
+  resolveGeminiModel,
 } from './utils/geminiScreenshotService';
 import {
   matchPopupEvaluationsWithImportedTrips,
@@ -152,6 +154,7 @@ export default function App() {
     fileName: string;
   } | null>(null);
   const activeGeminiKey = useMemo(() => resolveGeminiApiKey(settings), [settings]);
+  const activeGeminiModel = useMemo(() => resolveGeminiModel(settings), [settings]);
   const structuredTrips = useMemo(
     () => migrateLegacyOrders(orders, settings).orders,
     [orders, settings]
@@ -251,9 +254,12 @@ export default function App() {
     saveChatMessages(chatMessages);
   }, [chatMessages]);
 
-  const showToast = useCallback((text: string) => {
-    setToast({ id: Date.now(), text });
-  }, []);
+  const showToast = useCallback(
+    (text: string, type: 'success' | 'error' = 'success') => {
+      setToast({ id: Date.now(), text, type });
+    },
+    []
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -476,6 +482,7 @@ export default function App() {
 
     const collectedCandidates: ScreenshotDraftCandidate[] = [];
     const errors: string[] = [];
+    let suggestSettingsFromError = false;
 
     for (let i = 0; i < selectedFiles.length; i++) {
       const file = selectedFiles[i];
@@ -492,19 +499,27 @@ export default function App() {
         const extracted = await parseScreenshotWithGemini({
           payload: resizedPayload,
           apiKey: activeGeminiKey,
+          model: activeGeminiModel,
           todayDateKey: clock.dateKey,
         });
         collectedCandidates.push(...extracted);
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : `Gagal memproses "${file.name}".`;
-        errors.push(msg);
+        const details = formatGeminiErrorDetails(err);
+        if (details.suggestSettings) {
+          suggestSettingsFromError = true;
+        }
+        errors.push(details.message);
       }
     }
 
     if (collectedCandidates.length === 0) {
-      setImportModal({ status: 'closed' });
-      showToast(errors[0] || 'Tidak ada data order yang berhasil dibaca dari screenshot.');
+      setImportModal({
+        status: 'error',
+        message:
+          errors[0] ||
+          'Tidak ada data order yang berhasil dibaca dari screenshot.',
+        suggestSettings: suggestSettingsFromError,
+      });
       return;
     }
 
@@ -571,6 +586,7 @@ export default function App() {
       const result = await parsePopupScreenshotWithGemini({
         payload: resizedPayload,
         apiKey: activeGeminiKey,
+        model: activeGeminiModel,
       });
       const totalElapsedMs = Math.max(
         result.durationMs,
@@ -586,10 +602,12 @@ export default function App() {
         durationMs: totalElapsedMs,
       });
     } catch (err) {
-      setOrderEvalModal({ status: 'closed' });
-      const msg =
-        err instanceof Error ? err.message : `Gagal membaca popup "${file.name}".`;
-      showToast(msg);
+      const details = formatGeminiErrorDetails(err);
+      setOrderEvalModal({
+        status: 'error',
+        message: details.message,
+        suggestSettings: details.suggestSettings,
+      });
     }
   };
 
@@ -703,7 +721,7 @@ export default function App() {
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Gagal membaca file cadangan JSON.';
-      showToast(msg);
+      showToast(msg, 'error');
     }
   };
 

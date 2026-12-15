@@ -10,12 +10,13 @@ import {
   MAX_PROMPT_HISTORY_MESSAGES,
   QUICK_CHAT_QUESTIONS,
   buildAssistantContext,
+  buildSafeConversationContents,
   formatAssistantErrorMessage,
   sendAssistantChatMessage,
   sliceRecentConversation,
   trimChatHistory,
 } from './assistantChatLogic';
-import { GEMINI_VISION_MODEL } from './geminiScreenshotService';
+import { DEFAULT_GEMINI_MODEL } from './geminiScreenshotService';
 import { DEFAULT_APP_SETTINGS, createStructuredOrder } from './homeDashboardLogic';
 import { evaluateSpotHotspots } from './radarHotspotLogic';
 import { computeFullStatistics } from './statisticsLogic';
@@ -150,7 +151,17 @@ test('trimChatHistory keeps 50 messages and sliceRecentConversation keeps 10 lat
   assert.equal(promptTurns[promptTurns.length - 1].id, 'm-64');
 });
 
-test('formatAssistantErrorMessage handles missing key, quota 429, offline, timeout, and auth cleanly', () => {
+test('formatAssistantErrorMessage handles 404 NOT_FOUND raw JSON, missing key, quota 429, offline, timeout, and auth cleanly', () => {
+  const notFoundJsonErr = new Error(
+    '{"error":{"code":404,"message":"models/gemini-2.5-flash is no longer available to new users","status":"NOT_FOUND"}}'
+  );
+  const formatted404 = formatAssistantErrorMessage(notFoundJsonErr, true);
+  assert.equal(
+    formatted404,
+    'Model Gemini tidak tersedia. Ganti nama model di Pengaturan.'
+  );
+  assert.equal(formatted404.includes('{'), false);
+
   assert.ok(
     formatAssistantErrorMessage(new Error('MISSING_API_KEY'), true).includes(
       'Pengaturan'
@@ -176,10 +187,23 @@ test('formatAssistantErrorMessage handles missing key, quota 429, offline, timeo
   );
 });
 
-test('sendAssistantChatMessage reuses GEMINI_VISION_MODEL, enforces 2s cooldown, 10-turn history, and 30s timeout', async () => {
+test('buildSafeConversationContents strips leading model messages and never ends with role model', () => {
+  const history: ChatMessage[] = [
+    { id: '1', role: 'assistant', text: 'Halo awal', timestamp: 1 },
+    { id: '2', role: 'user', text: 'Pertanyaan 1', timestamp: 2 },
+    { id: '3', role: 'assistant', text: 'Jawaban 1', timestamp: 3 },
+  ];
+  const contents = buildSafeConversationContents(history, 'Pertanyaan akhir');
+  assert.equal(contents[0].role, 'user');
+  assert.equal(contents[contents.length - 1].role, 'user');
+  assert.equal(contents.length, 3);
+});
+
+test('sendAssistantChatMessage uses DEFAULT_GEMINI_MODEL and custom geminiModel, enforces 2s cooldown, 10-turn history, and 30s timeout', async () => {
   let capturedModel = '';
   let capturedSystem = '';
   let capturedContentsCount = 0;
+  let capturedLastRole = '';
 
   const settings = { ...DEFAULT_APP_SETTINGS, geminiApiKey: 'AIzaTestKey123' };
   const history: ChatMessage[] = Array.from({ length: 14 }, (_, i) => ({
@@ -201,14 +225,34 @@ test('sendAssistantChatMessage reuses GEMINI_VISION_MODEL, enforces 2s cooldown,
       capturedModel = args.model;
       capturedSystem = args.systemInstruction;
       capturedContentsCount = args.contents.length;
+      capturedLastRole = args.contents[args.contents.length - 1]?.role ?? '';
       return 'Mie Gacoan paling untung.';
     },
   });
 
   assert.equal(res.replyText, 'Mie Gacoan paling untung.');
-  assert.equal(capturedModel, GEMINI_VISION_MODEL);
+  assert.equal(capturedModel, DEFAULT_GEMINI_MODEL);
+  assert.equal(capturedModel, 'gemini-3.5-flash-lite');
   assert.equal(capturedSystem, ASSISTANT_SYSTEM_INSTRUCTION);
   assert.equal(capturedContentsCount, 11); // 10 recent history turns + 1 current question
+  assert.equal(capturedLastRole, 'user');
+
+  // Respects user-configured geminiModel from Pengaturan
+  let customCapturedModel = '';
+  await sendAssistantChatMessage({
+    question: 'Ringkas hari ini',
+    history: [],
+    contextJson: '{}',
+    settings: { ...settings, geminiModel: 'gemini-4-hydrogen' },
+    lastSentAtMs: 0,
+    nowMs: 15_000,
+    isOnline: true,
+    generateContentFn: async (args) => {
+      customCapturedModel = args.model;
+      return 'Ringkasan siap.';
+    },
+  });
+  assert.equal(customCapturedModel, 'gemini-4-hydrogen');
 
   // Cooldown < 2000ms rejects immediately
   await assert.rejects(

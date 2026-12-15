@@ -27,6 +27,7 @@ export interface AppSettings {
   defaultGabunganDurationMin: number;
   defaultAddonDurationMin: number;
   geminiApiKey?: string;
+  geminiModel?: string;
   thresholdsV11Migrated?: boolean;
 }
 

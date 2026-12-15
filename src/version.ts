@@ -4,9 +4,19 @@ export interface ChangelogEntry {
   changes: string[];
 }
 
-export const APP_VERSION = '1.5';
+export const APP_VERSION = '1.5.1';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.5.1',
+    date: '15 Desember 2026',
+    changes: [
+      'Mengganti model default Gemini di seluruh fitur (Impor Screenshot, Nilai Order, dan Chat Asisten) dari gemini-2.5-flash ke gemini-3.5-flash-lite.',
+      'Menambahkan kolom "Nama Model Gemini" di Pengaturan (tersimpan di localStorage, default gemini-3.5-flash-lite) agar mudah diganti tanpa ubah kode.',
+      'Menyesuaikan konfigurasi API Gemini: thinking level minimal untuk screenshot, tanpa thinking_budget, penalty, atau sampling kustom, serta menjamin riwayat chat tidak berakhir dengan pesan model.',
+      'Memperbaiki tampilan error 404 / NOT_FOUND menjadi pesan ramah merah dengan tombol pintas ke Pengaturan tanpa menampilkan JSON mentah atau ikon centang hijau.',
+    ],
+  },
   {
     version: '1.5',
     date: '14 Desember 2026',

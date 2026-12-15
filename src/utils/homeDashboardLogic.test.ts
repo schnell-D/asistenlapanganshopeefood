@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { APP_VERSION, CHANGELOG } from '../version';
-import { GEMINI_VISION_MODEL } from './geminiScreenshotService';
+import { DEFAULT_GEMINI_MODEL, GEMINI_VISION_MODEL } from './geminiScreenshotService';
 import {
   DEFAULT_APP_SETTINGS,
   calculateOrderMetrics,
@@ -13,18 +13,20 @@ import {
   sanitizeSettings,
 } from './homeDashboardLogic';
 
-test('version system exposes APP_VERSION 1.5 and structured CHANGELOG', () => {
-  assert.equal(APP_VERSION, '1.5');
-  assert.ok(CHANGELOG.length >= 7);
-  assert.equal(CHANGELOG[0].version, '1.5');
-  assert.equal(CHANGELOG[1].version, '1.4');
-  assert.equal(CHANGELOG[2].version, '1.3');
-  assert.equal(CHANGELOG[3].version, '1.2');
-  assert.equal(CHANGELOG[4].version, '1.1.1');
-  assert.equal(CHANGELOG[5].version, '1.1');
-  assert.equal(CHANGELOG[6].version, '1.0');
+test('version system exposes APP_VERSION 1.5.1 and structured CHANGELOG', () => {
+  assert.equal(APP_VERSION, '1.5.1');
+  assert.ok(CHANGELOG.length >= 8);
+  assert.equal(CHANGELOG[0].version, '1.5.1');
+  assert.equal(CHANGELOG[1].version, '1.5');
+  assert.equal(CHANGELOG[2].version, '1.4');
+  assert.equal(CHANGELOG[3].version, '1.3');
+  assert.equal(CHANGELOG[4].version, '1.2');
+  assert.equal(CHANGELOG[5].version, '1.1.1');
+  assert.equal(CHANGELOG[6].version, '1.1');
+  assert.equal(CHANGELOG[7].version, '1.0');
   assert.ok(CHANGELOG[0].changes.length >= 2);
-  assert.equal(GEMINI_VISION_MODEL, 'gemini-2.5-flash');
+  assert.equal(DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash-lite');
+  assert.equal(GEMINI_VISION_MODEL, 'gemini-3.5-flash-lite');
 });
 
 test('DEFAULT_APP_SETTINGS uses 20000/24000 thresholds and migrateSavedSettings upgrades legacy 25000/35000', () => {
@@ -34,8 +36,9 @@ test('DEFAULT_APP_SETTINGS uses 20000/24000 thresholds and migrateSavedSettings 
   assert.equal(DEFAULT_APP_SETTINGS.bagusRpPerHour, 20000);
   assert.equal(DEFAULT_APP_SETTINGS.emasRpPerHour, 24000);
   assert.equal(DEFAULT_APP_SETTINGS.incentivePerPoint, 0);
+  assert.equal(DEFAULT_APP_SETTINGS.geminiModel, 'gemini-3.5-flash-lite');
 
-  // Legacy user still on 1.0 default (25000/35000) gets auto-upgraded
+  // Legacy user still on 1.0 default (25000/35000) gets auto-upgraded and gets default geminiModel
   const upgraded = migrateSavedSettings({
     fuelPricePerLiter: 10000,
     fuelKmPerLiter: 40,
@@ -47,16 +50,19 @@ test('DEFAULT_APP_SETTINGS uses 20000/24000 thresholds and migrateSavedSettings 
   assert.equal(upgraded.migrated, true);
   assert.equal(upgraded.settings.bagusRpPerHour, 20000);
   assert.equal(upgraded.settings.emasRpPerHour, 24000);
+  assert.equal(upgraded.settings.geminiModel, 'gemini-3.5-flash-lite');
 
-  // User who explicitly chose custom thresholds retains them
+  // User who explicitly chose custom thresholds & model retains them
   const custom = migrateSavedSettings({
     bagusRpPerHour: 22000,
     emasRpPerHour: 30000,
     geminiApiKey: 'AIzaTestKey123',
+    geminiModel: 'gemini-4-hydrogen',
   });
   assert.equal(custom.settings.bagusRpPerHour, 22000);
   assert.equal(custom.settings.emasRpPerHour, 30000);
   assert.equal(custom.settings.geminiApiKey, 'AIzaTestKey123');
+  assert.equal(custom.settings.geminiModel, 'gemini-4-hydrogen');
 
   const sanitized = sanitizeSettings({
     fuelPricePerLiter: -500,
@@ -65,6 +71,7 @@ test('DEFAULT_APP_SETTINGS uses 20000/24000 thresholds and migrateSavedSettings 
     bagusRpPerHour: 30000,
     emasRpPerHour: 20000, // clamped to >= bagusRpPerHour
     incentivePerPoint: 500,
+    geminiModel: '   ',
   });
   assert.equal(sanitized.fuelPricePerLiter, 10000);
   assert.equal(sanitized.fuelKmPerLiter, 40);
@@ -72,6 +79,7 @@ test('DEFAULT_APP_SETTINGS uses 20000/24000 thresholds and migrateSavedSettings 
   assert.equal(sanitized.bagusRpPerHour, 30000);
   assert.equal(sanitized.emasRpPerHour, 30000);
   assert.equal(sanitized.incentivePerPoint, 500);
+  assert.equal(sanitized.geminiModel, 'gemini-3.5-flash-lite');
 });
 
 test('classifyOrderLabel and calculateOrderMetrics categorize EMAS, BAGUS, and SAMPAH with new 20k/24k thresholds', () => {

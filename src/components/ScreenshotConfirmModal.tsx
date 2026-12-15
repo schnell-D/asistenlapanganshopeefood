@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
   Check,
   GitMerge,
@@ -21,6 +22,7 @@ import {
 export type ImportModalState =
   | { status: 'closed' }
   | { status: 'missing-key' }
+  | { status: 'error'; message: string; suggestSettings: boolean }
   | {
       status: 'processing';
       currentIndex: number;
@@ -126,6 +128,69 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
               type="button"
               onClick={onCancel}
               className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-[#111111] px-5 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 transition hover:bg-white/10"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Friendly Red Error Dialog */}
+      {state.status === 'error' && (
+        <div
+          role="alert"
+          data-testid="screenshot-error-dialog"
+          className="w-full max-w-md rounded-t-3xl border border-rose-500/40 bg-[#1A1A1A] p-6 shadow-2xl sm:rounded-3xl"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-rose-500/40 bg-rose-500/15 text-rose-400">
+                <AlertCircle className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-widest text-rose-400">
+                  GAGAL MEMBACA SCREENSHOT
+                </p>
+                <h2
+                  id="screenshot-modal-title"
+                  className="font-display text-lg font-extrabold text-white"
+                >
+                  Proses Tidak Dapat Dilanjutkan
+                </h2>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="Tutup dialog error"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#111111] text-zinc-400 hover:text-white"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm leading-relaxed text-rose-100">
+            {state.message}
+          </div>
+
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+            {state.suggestSettings && (
+              <button
+                type="button"
+                data-testid="screenshot-error-settings-btn"
+                onClick={onOpenSettings}
+                className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C6FF4A] px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-[#111111] transition hover:brightness-95 active:scale-[0.98]"
+              >
+                <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Buka Pengaturan</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onCancel}
+              className={`inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-[#111111] px-5 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 transition hover:bg-white/10 ${
+                state.suggestSettings ? '' : 'flex-1'
+              }`}
             >
               Tutup
             </button>

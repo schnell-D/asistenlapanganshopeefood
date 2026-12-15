@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type {
   AppSettings,
   PopupExtractionData,
@@ -11,8 +11,9 @@ import {
   type ScreenshotDraftCandidate,
 } from './tripLogic';
 
-// Ganti konstanta ini jika ingin memakai seri model Gemini Flash lain
-export const GEMINI_VISION_MODEL = 'gemini-2.5-flash';
+// Satu konstanta terpusat untuk model default Gemini di seluruh aplikasi
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_VISION_MODEL = DEFAULT_GEMINI_MODEL;
 
 export function resolveGeminiApiKey(settings: Pick<AppSettings, 'geminiApiKey'>): string {
   const envKey = (import.meta.env?.VITE_GEMINI_API_KEY ?? '').trim();
@@ -20,8 +21,218 @@ export function resolveGeminiApiKey(settings: Pick<AppSettings, 'geminiApiKey'>)
   return (settings.geminiApiKey ?? '').trim();
 }
 
+export function resolveGeminiModel(
+  settings?: Pick<AppSettings, 'geminiModel'> | null
+): string {
+  const configured = (settings?.geminiModel ?? '').trim();
+  return configured || DEFAULT_GEMINI_MODEL;
+}
+
 export function hasEnvGeminiApiKey(): boolean {
   return Boolean((import.meta.env?.VITE_GEMINI_API_KEY ?? '').trim());
+}
+
+export interface GeminiErrorDetails {
+  message: string;
+  suggestSettings: boolean;
+  isNotFound: boolean;
+}
+
+function collectErrorTextAndStatus(err: unknown): {
+  statusCode: number | null;
+  statusText: string;
+  combinedText: string;
+} {
+  let statusCode: number | null = null;
+  let statusText = '';
+  const parts: string[] = [];
+
+  if (err && typeof err === 'object') {
+    const rec = err as Record<string, unknown>;
+    if (typeof rec.status === 'number') statusCode = rec.status;
+    if (typeof rec.code === 'number' && statusCode === null) statusCode = rec.code;
+    if (typeof rec.status === 'string') statusText = rec.status;
+    if (typeof rec.message === 'string') parts.push(rec.message);
+    if (rec.error && typeof rec.error === 'object') {
+      const inner = rec.error as Record<string, unknown>;
+      if (typeof inner.code === 'number' && statusCode === null) statusCode = inner.code;
+      if (typeof inner.status === 'string' && !statusText) statusText = inner.status;
+      if (typeof inner.message === 'string') parts.push(inner.message);
+    }
+  } else if (typeof err === 'string') {
+    parts.push(err);
+  }
+
+  // Try extracting embedded JSON error payload (e.g., '{"error":{"code":404,"status":"NOT_FOUND",...}}')
+  for (const rawPart of [...parts]) {
+    const trimmed = rawPart.trim();
+    const jsonStart = trimmed.indexOf('{');
+    if (jsonStart >= 0) {
+      try {
+        const parsed = JSON.parse(trimmed.slice(jsonStart)) as Record<string, unknown>;
+        const errObj =
+          parsed.error && typeof parsed.error === 'object'
+            ? (parsed.error as Record<string, unknown>)
+            : parsed;
+        if (typeof errObj.code === 'number' && statusCode === null) {
+          statusCode = errObj.code;
+        }
+        if (typeof errObj.status === 'string' && !statusText) {
+          statusText = errObj.status;
+        }
+        if (typeof errObj.message === 'string') {
+          parts.push(errObj.message);
+        }
+      } catch {
+        // Ignore non-JSON braces
+      }
+    }
+  }
+
+  return {
+    statusCode,
+    statusText,
+    combinedText: `${statusText} ${parts.join(' ')}`.trim(),
+  };
+}
+
+export function formatGeminiErrorDetails(
+  err: unknown,
+  isOnline: boolean = typeof navigator !== 'undefined' ? navigator.onLine : true
+): GeminiErrorDetails {
+  if (!isOnline) {
+    return {
+      message: 'Tidak ada koneksi internet. Cek sinyal seluler atau Wi-Fi lalu coba lagi.',
+      suggestSettings: false,
+      isNotFound: false,
+    };
+  }
+
+  const { statusCode, statusText, combinedText } = collectErrorTextAndStatus(err);
+  const lower = combinedText.toLowerCase();
+
+  if (
+    statusCode === 404 ||
+    statusText.toUpperCase() === 'NOT_FOUND' ||
+    lower.includes('not_found') ||
+    lower.includes('404') ||
+    lower.includes('no longer available') ||
+    (lower.includes('models/') && lower.includes('not found'))
+  ) {
+    return {
+      message: 'Model Gemini tidak tersedia. Ganti nama model di Pengaturan.',
+      suggestSettings: true,
+      isNotFound: true,
+    };
+  }
+
+  if (combinedText.includes('MISSING_API_KEY') || lower.includes('api key belum')) {
+    return {
+      message: 'Gemini API Key belum diatur. Buka menu Pengaturan untuk mengisi API Key terlebih dahulu.',
+      suggestSettings: true,
+      isNotFound: false,
+    };
+  }
+
+  if (
+    statusCode === 401 ||
+    statusCode === 403 ||
+    lower.includes('401') ||
+    lower.includes('403') ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('permission_denied')
+  ) {
+    return {
+      message: 'Gemini API Key tidak valid atau ditolak. Periksa kembali key di menu Pengaturan.',
+      suggestSettings: true,
+      isNotFound: false,
+    };
+  }
+
+  if (
+    statusCode === 429 ||
+    lower.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit')
+  ) {
+    return {
+      message: 'Batas kuota permintaan AI sedang penuh. Coba lagi sebentar lagi.',
+      suggestSettings: false,
+      isNotFound: false,
+    };
+  }
+
+  if (
+    combinedText.includes('TIMEOUT') ||
+    lower.includes('timeout') ||
+    lower.includes('aborted') ||
+    lower.includes('30 detik')
+  ) {
+    return {
+      message: 'Waktu tunggu respons AI habis (30 detik). Koneksi lambat — coba lagi sebentar lagi.',
+      suggestSettings: false,
+      isNotFound: false,
+    };
+  }
+
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('offline')
+  ) {
+    return {
+      message: 'Gagal terhubung ke layanan AI. Periksa koneksi internet Anda lalu coba lagi.',
+      suggestSettings: false,
+      isNotFound: false,
+    };
+  }
+
+  // Keep clean user-facing validation/domain errors (never raw JSON)
+  const rawMessage = err instanceof Error ? err.message.trim() : '';
+  const looksLikeRawJson =
+    rawMessage.startsWith('{') ||
+    rawMessage.startsWith('[') ||
+    rawMessage.includes('"error"') ||
+    rawMessage.includes('"status"');
+
+  if (
+    rawMessage &&
+    !looksLikeRawJson &&
+    (rawMessage.includes('bukan screenshot') ||
+      rawMessage.includes('Tidak ada data pesanan') ||
+      rawMessage.includes('Format JSON') ||
+      rawMessage.includes('tidak mengembalikan data') ||
+      rawMessage.includes('Pertanyaan tidak boleh kosong'))
+  ) {
+    return {
+      message: rawMessage,
+      suggestSettings: false,
+      isNotFound: false,
+    };
+  }
+
+  return {
+    message: 'Permintaan ke Gemini gagal diproses. Coba lagi atau periksa model & API key di Pengaturan.',
+    suggestSettings: false,
+    isNotFound: false,
+  };
+}
+
+export function buildScreenshotGenerateConfig(
+  systemInstruction: string,
+  responseSchema: Record<string, unknown>
+) {
+  return {
+    systemInstruction,
+    responseMimeType: 'application/json',
+    responseSchema,
+    thinkingConfig: {
+      thinkingLevel: ThinkingLevel.MINIMAL,
+    },
+  };
 }
 
 interface GeminiRincianOrderRaw {
@@ -345,31 +556,32 @@ export function mapGeminiResultToCandidates(
 export async function parseScreenshotWithGemini(params: {
   payload: ResizedScreenshotPayload;
   apiKey: string;
+  model?: string;
   todayDateKey: string;
 }): Promise<ScreenshotDraftCandidate[]> {
-  const { payload, apiKey, todayDateKey } = params;
+  const { payload, apiKey, model, todayDateKey } = params;
+  const activeModel = (model ?? '').trim() || DEFAULT_GEMINI_MODEL;
   const ai = new GoogleGenAI({ apiKey });
 
   const response = await ai.models.generateContent({
-    model: GEMINI_VISION_MODEL,
-    contents: {
-      parts: [
-        {
-          inlineData: {
-            mimeType: payload.mimeType,
-            data: payload.base64,
+    model: activeModel,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            inlineData: {
+              mimeType: payload.mimeType,
+              data: payload.base64,
+            },
           },
-        },
-        {
-          text: 'Baca screenshot ShopeeFood Driver ini dan keluarkan JSON sesuai skema.',
-        },
-      ],
-    },
-    config: {
-      systemInstruction: SYSTEM_PROMPT,
-      responseMimeType: 'application/json',
-      responseSchema: SCREENSHOT_RESPONSE_SCHEMA,
-    },
+          {
+            text: 'Baca screenshot ShopeeFood Driver ini dan keluarkan JSON sesuai skema.',
+          },
+        ],
+      },
+    ],
+    config: buildScreenshotGenerateConfig(SYSTEM_PROMPT, SCREENSHOT_RESPONSE_SCHEMA),
   });
 
   const text = (response.text ?? '').trim();
@@ -540,31 +752,32 @@ export function normalizePopupExtraction(raw: GeminiPopupResponseRaw): PopupExtr
 export async function parsePopupScreenshotWithGemini(params: {
   payload: ResizedScreenshotPayload;
   apiKey: string;
+  model?: string;
 }): Promise<{ popup: PopupExtractionData; durationMs: number }> {
-  const { payload, apiKey } = params;
+  const { payload, apiKey, model } = params;
+  const activeModel = (model ?? '').trim() || DEFAULT_GEMINI_MODEL;
   const ai = new GoogleGenAI({ apiKey });
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
   const response = await ai.models.generateContent({
-    model: GEMINI_VISION_MODEL,
-    contents: {
-      parts: [
-        {
-          inlineData: {
-            mimeType: payload.mimeType,
-            data: payload.base64,
+    model: activeModel,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            inlineData: {
+              mimeType: payload.mimeType,
+              data: payload.base64,
+            },
           },
-        },
-        {
-          text: 'Baca screenshot popup order masuk ShopeeFood Driver ini. Isi null jika tidak terlihat.',
-        },
-      ],
-    },
-    config: {
-      systemInstruction: POPUP_SYSTEM_PROMPT,
-      responseMimeType: 'application/json',
-      responseSchema: POPUP_RESPONSE_SCHEMA,
-    },
+          {
+            text: 'Baca screenshot popup order masuk ShopeeFood Driver ini. Isi null jika tidak terlihat.',
+          },
+        ],
+      },
+    ],
+    config: buildScreenshotGenerateConfig(POPUP_SYSTEM_PROMPT, POPUP_RESPONSE_SCHEMA),
   });
 
   const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();

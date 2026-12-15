@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import type { AppSettings } from '../types/field';
 import { formatRupiah, getWibClockContext } from '../utils/fieldLogic';
-import { hasEnvGeminiApiKey } from '../utils/geminiScreenshotService';
+import {
+  DEFAULT_GEMINI_MODEL,
+  hasEnvGeminiApiKey,
+} from '../utils/geminiScreenshotService';
 import { DEFAULT_APP_SETTINGS, sanitizeSettings } from '../utils/homeDashboardLogic';
 
 interface PengaturanTabProps {
@@ -60,6 +63,9 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
     String(settings.defaultAddonDurationMin)
   );
   const [geminiApiKeyRaw, setGeminiApiKeyRaw] = useState(settings.geminiApiKey ?? '');
+  const [geminiModelRaw, setGeminiModelRaw] = useState(
+    settings.geminiModel ?? DEFAULT_GEMINI_MODEL
+  );
   const [showApiKey, setShowApiKey] = useState(false);
 
   const envHasKey = hasEnvGeminiApiKey();
@@ -90,6 +96,7 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
     setDefaultGabunganRaw(String(settings.defaultGabunganDurationMin));
     setDefaultAddonRaw(String(settings.defaultAddonDurationMin));
     setGeminiApiKeyRaw(settings.geminiApiKey ?? '');
+    setGeminiModelRaw(settings.geminiModel ?? DEFAULT_GEMINI_MODEL);
   }, [settings]);
 
   const handleSave = (e: React.FormEvent) => {
@@ -105,6 +112,7 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
       defaultGabunganDurationMin: parseIntInput(defaultGabunganRaw),
       defaultAddonDurationMin: parseIntInput(defaultAddonRaw),
       geminiApiKey: geminiApiKeyRaw.trim(),
+      geminiModel: geminiModelRaw.trim() || DEFAULT_GEMINI_MODEL,
       thresholdsV11Migrated: true,
     });
     onUpdateSettings(sanitized);
@@ -116,7 +124,7 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
       ...DEFAULT_APP_SETTINGS,
       geminiApiKey: geminiApiKeyRaw.trim(),
     });
-    onNotify('Pengaturan BBM, target & grade dikembalikan ke standar awal.');
+    onNotify('Pengaturan BBM, target, grade & model Gemini dikembalikan ke standar awal.');
   };
 
   return (
@@ -428,6 +436,40 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
                 cadangan apabila <span className="font-mono">VITE_GEMINI_API_KEY</span> tidak
                 terpasang di environment.
               </p>
+
+              {/* Gemini Model Name Field */}
+              <div className="mt-4 border-t border-white/[0.08] pt-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="setting-gemini-model"
+                    className="block text-[11px] font-extrabold uppercase tracking-wider text-[#C6FF4A]"
+                  >
+                    Nama Model Gemini
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setGeminiModelRaw(DEFAULT_GEMINI_MODEL)}
+                    className="text-[11px] font-bold text-zinc-400 underline-offset-2 hover:text-[#C6FF4A] hover:underline"
+                  >
+                    Pakai default ({DEFAULT_GEMINI_MODEL})
+                  </button>
+                </div>
+                <input
+                  id="setting-gemini-model"
+                  data-testid="setting-gemini-model"
+                  type="text"
+                  value={geminiModelRaw}
+                  onChange={(e) => setGeminiModelRaw(e.target.value)}
+                  placeholder={DEFAULT_GEMINI_MODEL}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono mt-1.5 min-h-[46px] w-full rounded-xl border border-white/10 bg-[#111111] px-3.5 py-2.5 text-sm font-medium text-white placeholder:text-zinc-600 focus:border-[#C6FF4A] focus:outline-none"
+                />
+                <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
+                  Dipakai untuk Impor Screenshot, Nilai Order, dan Chat Asisten. Default:{' '}
+                  <span className="font-mono text-zinc-200">{DEFAULT_GEMINI_MODEL}</span>.
+                </p>
+              </div>
             </div>
           </div>
 

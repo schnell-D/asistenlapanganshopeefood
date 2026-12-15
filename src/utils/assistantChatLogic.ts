@@ -8,7 +8,11 @@ import type {
   SpotHotspotStatus,
 } from '../types/field';
 import { getWibClockContext } from './fieldLogic';
-import { GEMINI_VISION_MODEL, resolveGeminiApiKey } from './geminiScreenshotService';
+import {
+  formatGeminiErrorDetails,
+  resolveGeminiApiKey,
+  resolveGeminiModel,
+} from './geminiScreenshotService';
 import { computeHomeDashboardStats, migrateLegacyOrders } from './homeDashboardLogic';
 import { computeFullStatistics } from './statisticsLogic';
 
@@ -363,59 +367,41 @@ export function formatAssistantErrorMessage(
   err: unknown,
   isOnline: boolean = typeof navigator !== 'undefined' ? navigator.onLine : true
 ): string {
-  if (!isOnline) {
-    return 'Tidak ada koneksi internet. Cek sinyal seluler atau Wi-Fi lalu coba lagi.';
-  }
-
-  const rawMsg =
-    err instanceof Error
-      ? err.message
-      : typeof err === 'string'
-      ? err
-      : '';
-  const lower = rawMsg.toLowerCase();
-
-  if (rawMsg.includes('MISSING_API_KEY') || lower.includes('api key belum')) {
-    return 'Gemini API Key belum diatur. Buka menu Pengaturan untuk mengisi API Key terlebih dahulu.';
-  }
-
+  const details = formatGeminiErrorDetails(err, isOnline);
   if (
-    rawMsg.includes('TIMEOUT') ||
-    lower.includes('timeout') ||
-    lower.includes('aborted') ||
-    lower.includes('30 detik')
+    details.message.startsWith('Permintaan ke Gemini gagal')
   ) {
-    return 'Waktu tunggu respons AI habis (30 detik). Koneksi lambat — coba lagi sebentar lagi.';
+    return 'Asisten AI sedang mengalami gangguan sementara. Coba lagi sebentar lagi.';
+  }
+  return details.message;
+}
+
+export function buildSafeConversationContents(
+  history: ChatMessage[],
+  finalUserText: string
+): Content[] {
+  const recentHistory = sliceRecentConversation(history, MAX_PROMPT_HISTORY_MESSAGES);
+  const contents: Content[] = recentHistory.map((msg) => ({
+    role: msg.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: msg.text }],
+  }));
+
+  // Drop leading 'model' turns so conversation always starts cleanly from 'user'
+  while (contents.length > 0 && contents[0].role === 'model') {
+    contents.shift();
   }
 
-  if (
-    lower.includes('429') ||
-    lower.includes('resource_exhausted') ||
-    lower.includes('quota') ||
-    lower.includes('rate limit')
-  ) {
-    return 'Batas kuota permintaan AI sedang penuh. Coba lagi sebentar lagi.';
+  contents.push({
+    role: 'user',
+    parts: [{ text: finalUserText }],
+  });
+
+  // Safety guard: guarantee the payload never ends with a 'model' role message
+  while (contents.length > 0 && contents[contents.length - 1].role === 'model') {
+    contents.pop();
   }
 
-  if (
-    lower.includes('401') ||
-    lower.includes('403') ||
-    lower.includes('api_key_invalid') ||
-    lower.includes('permission_denied')
-  ) {
-    return 'Gemini API Key tidak valid atau ditolak. Periksa kembali key di menu Pengaturan.';
-  }
-
-  if (
-    lower.includes('failed to fetch') ||
-    lower.includes('networkerror') ||
-    lower.includes('network request failed') ||
-    lower.includes('offline')
-  ) {
-    return 'Gagal terhubung ke layanan AI. Periksa koneksi internet Anda lalu coba lagi.';
-  }
-
-  return 'Asisten AI sedang mengalami gangguan sementara. Coba lagi sebentar lagi.';
+  return contents;
 }
 
 export async function sendAssistantChatMessage(params: {
@@ -469,21 +455,9 @@ export async function sendAssistantChatMessage(params: {
     throw new Error(`COOLDOWN:Tunggu ${Math.max(1, waitSec)} detik sebelum mengirim lagi.`);
   }
 
-  // Up to 10 recent messages as conversation history
-  const recentHistory = sliceRecentConversation(history, MAX_PROMPT_HISTORY_MESSAGES);
-  const contents: Content[] = recentHistory.map((msg) => ({
-    role: msg.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: msg.text }],
-  }));
-
-  contents.push({
-    role: 'user',
-    parts: [
-      {
-        text: `Data konteks driver ShopeeFood (JSON):\n${contextJson}\n\nPertanyaan driver:\n${trimmedQuestion}`,
-      },
-    ],
-  });
+  const modelName = resolveGeminiModel(settings);
+  const promptText = `Data konteks driver ShopeeFood (JSON):\n${contextJson}\n\nPertanyaan driver:\n${trimmedQuestion}`;
+  const contents = buildSafeConversationContents(history, promptText);
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   let timerId: ReturnType<typeof setTimeout> | null = null;
@@ -499,7 +473,7 @@ export async function sendAssistantChatMessage(params: {
     if (generateContentFn) {
       return generateContentFn({
         apiKey,
-        model: GEMINI_VISION_MODEL,
+        model: modelName,
         systemInstruction: ASSISTANT_SYSTEM_INSTRUCTION,
         contents,
         signal: controller?.signal,
@@ -508,7 +482,7 @@ export async function sendAssistantChatMessage(params: {
 
     const ai = new GoogleGenAI({ apiKey });
     const response = await ai.models.generateContent({
-      model: GEMINI_VISION_MODEL,
+      model: modelName,
       contents,
       config: {
         systemInstruction: ASSISTANT_SYSTEM_INSTRUCTION,

@@ -19,6 +19,7 @@ import type {
   SpotHotspotStatus,
 } from '../types/field';
 import { getWibClockContext } from '../utils/fieldLogic';
+import { formatGeminiErrorDetails } from '../utils/geminiScreenshotService';
 import {
   buildAssistantContext,
   CHAT_COOLDOWN_MS,
@@ -65,6 +66,7 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorSuggestSettings, setErrorSuggestSettings] = useState(false);
   const [showContextModal, setShowContextModal] = useState(false);
 
   const isSendingRef = useRef(false);
@@ -101,11 +103,13 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
       lastSentAtRef.current > 0 &&
       nowMs - lastSentAtRef.current < CHAT_COOLDOWN_MS
     ) {
+      setErrorSuggestSettings(false);
       setErrorMsg('Tunggu sebentar (2 detik) sebelum mengirim pertanyaan berikutnya.');
       return;
     }
 
     if (!hasGeminiApiKey) {
+      setErrorSuggestSettings(true);
       setErrorMsg(
         'Gemini API Key belum diatur. Buka menu Pengaturan untuk mengisi API Key terlebih dahulu.'
       );
@@ -113,6 +117,7 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
     }
 
     setErrorMsg(null);
+    setErrorSuggestSettings(false);
     isSendingRef.current = true;
     setIsTyping(true);
     if (!rawQuestion) {
@@ -151,8 +156,9 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
       onSaveMessages(trimChatHistory([...withUser, assistantMsg]));
     } catch (err) {
       lastSentAtRef.current = Date.now();
-      const friendly = formatAssistantErrorMessage(err);
-      setErrorMsg(friendly);
+      const details = formatGeminiErrorDetails(err);
+      setErrorSuggestSettings(details.suggestSettings);
+      setErrorMsg(formatAssistantErrorMessage(err));
     } finally {
       isSendingRef.current = false;
       setIsTyping(false);
@@ -163,6 +169,7 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
     if (isTyping) return;
     onSaveMessages([]);
     setErrorMsg(null);
+    setErrorSuggestSettings(false);
     onNotify('Percakapan Chat Asisten dihapus.');
   };
 
@@ -319,9 +326,10 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
               <span className="leading-snug">{errorMsg}</span>
             </div>
-            {!hasGeminiApiKey && (
+            {(!hasGeminiApiKey || errorSuggestSettings) && (
               <button
                 type="button"
+                data-testid="chat-error-settings-btn"
                 onClick={onOpenSettings}
                 className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#C6FF4A] px-2.5 py-1 text-[11px] font-extrabold text-[#111111]"
               >

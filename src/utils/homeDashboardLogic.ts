@@ -12,6 +12,7 @@ import type {
 } from '../types/field';
 import { getWibClockContext, getWibDateKeyFromTimestamp, getWibHourFromTimestamp } from './fieldLogic';
 import { findNearestBogorZoneName } from './heatmapLogic';
+import { DEFAULT_GEMINI_MODEL } from './geminiScreenshotService';
 import {
   classifyTripLabel,
   computeTripDurationBreakdown,
@@ -31,6 +32,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultGabunganDurationMin: 40,
   defaultAddonDurationMin: 12,
   geminiApiKey: '',
+  geminiModel: DEFAULT_GEMINI_MODEL,
   thresholdsV11Migrated: true,
 };
 
@@ -63,6 +65,10 @@ export function sanitizeSettings(raw: Partial<AppSettings> | null | undefined): 
       numOr(raw.defaultAddonDurationMin, DEFAULT_APP_SETTINGS.defaultAddonDurationMin, 1)
     ),
     geminiApiKey: typeof raw.geminiApiKey === 'string' ? raw.geminiApiKey.trim() : '',
+    geminiModel:
+      typeof raw.geminiModel === 'string' && raw.geminiModel.trim()
+        ? raw.geminiModel.trim()
+        : DEFAULT_GEMINI_MODEL,
     thresholdsV11Migrated: raw.thresholdsV11Migrated ?? true,
   };
 }

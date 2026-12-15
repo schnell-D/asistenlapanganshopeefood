@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
   Check,
   Edit3,
@@ -27,6 +28,7 @@ import {
 export type OrderEvalModalState =
   | { status: 'closed' }
   | { status: 'missing-key' }
+  | { status: 'error'; message: string; suggestSettings: boolean }
   | { status: 'processing'; fileName: string }
   | {
       status: 'result';
@@ -210,6 +212,59 @@ export const OrderEvalModal: React.FC<OrderEvalModalProps> = ({
                 type="button"
                 onClick={onCancel}
                 className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-[#111111] px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 hover:text-white"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Friendly Red Error State */}
+        {state.status === 'error' && (
+          <div className="p-6" role="alert" data-testid="order-eval-error-dialog">
+            <div className="flex items-start justify-between gap-3">
+              <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-500/40 bg-rose-500/15 text-rose-400">
+                <AlertCircle className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <button
+                type="button"
+                onClick={onCancel}
+                aria-label="Tutup dialog error"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#111111] text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-4 text-[11px] font-extrabold uppercase tracking-widest text-rose-400">
+              GAGAL MENILAI ORDER
+            </p>
+            <h2
+              id="order-eval-modal-title"
+              className="mt-1 font-display text-lg font-extrabold text-white"
+            >
+              Popup Tidak Dapat Diproses
+            </h2>
+            <div className="mt-3 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm leading-relaxed text-rose-100">
+              {state.message}
+            </div>
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+              {state.suggestSettings && (
+                <button
+                  type="button"
+                  data-testid="order-eval-error-settings-btn"
+                  onClick={onOpenSettings}
+                  className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C6FF4A] px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-[#111111] transition hover:brightness-95"
+                >
+                  <Settings className="h-4 w-4" aria-hidden="true" />
+                  <span>Buka Pengaturan</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onCancel}
+                className={`inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-[#111111] px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 hover:text-white ${
+                  state.suggestSettings ? '' : 'flex-1'
+                }`}
               >
                 Tutup
               </button>
