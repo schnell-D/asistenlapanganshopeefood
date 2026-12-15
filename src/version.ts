@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   changes: string[];
 }
 
-export const APP_VERSION = '1.5.1';
+export const APP_VERSION = '1.5.2';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.5.2',
+    date: '15 Desember 2026',
+    changes: [
+      'Memindahkan seluruh panggilan Gemini API (Impor Screenshot, Nilai Order, dan Chat Asisten) ke backend server (/api/gemini/*) sehingga semua fitur AI langsung siap pakai tanpa perlu memasukkan API key di browser.',
+      'Menghapus pengaturan dan prompt Gemini API Key sisi klien serta tetap mempertahankan pengaturan "Nama Model Gemini" agar mudah disesuaikan.',
+    ],
+  },
   {
     version: '1.5.1',
     date: '15 Desember 2026',

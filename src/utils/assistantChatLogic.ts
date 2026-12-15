@@ -1,4 +1,3 @@
-import { GoogleGenAI, type Content } from '@google/genai';
 import type {
   AppSettings,
   ChatMessage,
@@ -10,7 +9,6 @@ import type {
 import { getWibClockContext } from './fieldLogic';
 import {
   formatGeminiErrorDetails,
-  resolveGeminiApiKey,
   resolveGeminiModel,
 } from './geminiScreenshotService';
 import { computeHomeDashboardStats, migrateLegacyOrders } from './homeDashboardLogic';
@@ -376,12 +374,17 @@ export function formatAssistantErrorMessage(
   return details.message;
 }
 
+export interface ChatPromptContent {
+  role: 'user' | 'model';
+  parts: Array<{ text: string }>;
+}
+
 export function buildSafeConversationContents(
   history: ChatMessage[],
   finalUserText: string
-): Content[] {
+): ChatPromptContent[] {
   const recentHistory = sliceRecentConversation(history, MAX_PROMPT_HISTORY_MESSAGES);
-  const contents: Content[] = recentHistory.map((msg) => ({
+  const contents: ChatPromptContent[] = recentHistory.map((msg) => ({
     role: msg.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: msg.text }],
   }));
@@ -414,10 +417,9 @@ export async function sendAssistantChatMessage(params: {
   isOnline?: boolean;
   timeoutMs?: number;
   generateContentFn?: (args: {
-    apiKey: string;
     model: string;
     systemInstruction: string;
-    contents: Content[];
+    contents: ChatPromptContent[];
     signal?: AbortSignal;
   }) => Promise<string>;
 }): Promise<{
@@ -445,11 +447,6 @@ export async function sendAssistantChatMessage(params: {
     throw new Error('OFFLINE');
   }
 
-  const apiKey = resolveGeminiApiKey(settings);
-  if (!apiKey) {
-    throw new Error('MISSING_API_KEY');
-  }
-
   if (lastSentAtMs > 0 && nowMs - lastSentAtMs < CHAT_COOLDOWN_MS) {
     const waitSec = Math.ceil((CHAT_COOLDOWN_MS - (nowMs - lastSentAtMs)) / 1000);
     throw new Error(`COOLDOWN:Tunggu ${Math.max(1, waitSec)} detik sebelum mengirim lagi.`);
@@ -472,7 +469,6 @@ export async function sendAssistantChatMessage(params: {
   const invokeModel = async (): Promise<string> => {
     if (generateContentFn) {
       return generateContentFn({
-        apiKey,
         model: modelName,
         systemInstruction: ASSISTANT_SYSTEM_INSTRUCTION,
         contents,
@@ -480,20 +476,38 @@ export async function sendAssistantChatMessage(params: {
       });
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: modelName,
-      contents,
-      config: {
+    const response = await fetch('/api/gemini/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: modelName,
         systemInstruction: ASSISTANT_SYSTEM_INSTRUCTION,
-        httpOptions: controller
-          ? {
-              timeout: timeoutMs,
-            }
-          : undefined,
-      },
+        contents,
+      }),
+      signal: controller?.signal,
     });
-    return (response.text ?? '').trim();
+
+    let parsedBody: Record<string, unknown> | null = null;
+    try {
+      parsedBody = (await response.json()) as Record<string, unknown>;
+    } catch {
+      parsedBody = null;
+    }
+
+    if (!response.ok) {
+      throw {
+        status: response.status,
+        ...(parsedBody ?? {}),
+        message:
+          parsedBody &&
+          parsedBody.error &&
+          typeof (parsedBody.error as Record<string, unknown>).message === 'string'
+            ? String((parsedBody.error as Record<string, unknown>).message)
+            : `HTTP ${response.status}`,
+      };
+    }
+
+    return String(parsedBody?.text ?? '').trim();
   };
 
   try {

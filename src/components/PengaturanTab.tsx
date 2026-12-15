@@ -4,20 +4,15 @@ import {
   Check,
   DatabaseBackup,
   Download,
-  Eye,
-  EyeOff,
-  KeyRound,
   RotateCcw,
   Settings,
+  Sparkles,
   Upload,
   Wrench,
 } from 'lucide-react';
 import type { AppSettings } from '../types/field';
 import { formatRupiah, getWibClockContext } from '../utils/fieldLogic';
-import {
-  DEFAULT_GEMINI_MODEL,
-  hasEnvGeminiApiKey,
-} from '../utils/geminiScreenshotService';
+import { DEFAULT_GEMINI_MODEL } from '../utils/geminiScreenshotService';
 import { DEFAULT_APP_SETTINGS, sanitizeSettings } from '../utils/homeDashboardLogic';
 
 interface PengaturanTabProps {
@@ -62,13 +57,9 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   const [defaultAddonRaw, setDefaultAddonRaw] = useState(
     String(settings.defaultAddonDurationMin)
   );
-  const [geminiApiKeyRaw, setGeminiApiKeyRaw] = useState(settings.geminiApiKey ?? '');
   const [geminiModelRaw, setGeminiModelRaw] = useState(
     settings.geminiModel ?? DEFAULT_GEMINI_MODEL
   );
-  const [showApiKey, setShowApiKey] = useState(false);
-
-  const envHasKey = hasEnvGeminiApiKey();
 
   const lastBackupText = lastBackupAt
     ? (() => {
@@ -95,7 +86,6 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
     setDefaultSingleRaw(String(settings.defaultSingleDurationMin));
     setDefaultGabunganRaw(String(settings.defaultGabunganDurationMin));
     setDefaultAddonRaw(String(settings.defaultAddonDurationMin));
-    setGeminiApiKeyRaw(settings.geminiApiKey ?? '');
     setGeminiModelRaw(settings.geminiModel ?? DEFAULT_GEMINI_MODEL);
   }, [settings]);
 
@@ -111,7 +101,6 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
       defaultSingleDurationMin: parseIntInput(defaultSingleRaw),
       defaultGabunganDurationMin: parseIntInput(defaultGabunganRaw),
       defaultAddonDurationMin: parseIntInput(defaultAddonRaw),
-      geminiApiKey: geminiApiKeyRaw.trim(),
       geminiModel: geminiModelRaw.trim() || DEFAULT_GEMINI_MODEL,
       thresholdsV11Migrated: true,
     });
@@ -122,7 +111,6 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
   const handleResetDefaults = () => {
     onUpdateSettings({
       ...DEFAULT_APP_SETTINGS,
-      geminiApiKey: geminiApiKeyRaw.trim(),
     });
     onNotify('Pengaturan BBM, target, grade & model Gemini dikembalikan ke standar awal.');
   };
@@ -381,95 +369,39 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
               </div>
             </div>
 
-            {/* Gemini API Key Field */}
+            {/* Gemini Model Name Field */}
             <div className="sm:col-span-2 rounded-2xl border border-white/[0.08] bg-[#141414] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
-                  htmlFor="setting-gemini-api-key"
+                  htmlFor="setting-gemini-model"
                   className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#C6FF4A]"
                 >
-                  <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Gemini API Key</span>
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Nama Model Gemini</span>
                 </label>
-                {envHasKey ? (
-                  <span className="text-[11px] font-bold text-emerald-400">
-                    Environment key aktif
-                  </span>
-                ) : geminiApiKeyRaw.trim() ? (
-                  <span className="text-[11px] font-bold text-[#C6FF4A]">
-                    Cadangan lokal aktif
-                  </span>
-                ) : (
-                  <span className="text-[11px] font-semibold text-zinc-400">
-                    Opsional (cadangan)
-                  </span>
-                )}
-              </div>
-
-              <div className="mt-2 flex items-center gap-2">
-                <input
-                  id="setting-gemini-api-key"
-                  data-testid="setting-gemini-api-key"
-                  type={showApiKey ? 'text' : 'password'}
-                  value={geminiApiKeyRaw}
-                  onChange={(e) => setGeminiApiKeyRaw(e.target.value)}
-                  placeholder="AIza..."
-                  autoComplete="off"
-                  className="font-mono min-h-[46px] flex-1 rounded-xl border border-white/10 bg-[#111111] px-3.5 py-2.5 text-sm font-medium text-white placeholder:text-zinc-600 focus:border-[#C6FF4A] focus:outline-none"
-                />
                 <button
                   type="button"
-                  onClick={() => setShowApiKey((v) => !v)}
-                  aria-label={showApiKey ? 'Sembunyikan Gemini API Key' : 'Tampilkan Gemini API Key'}
-                  className="inline-flex min-h-[46px] min-w-[46px] items-center justify-center rounded-xl border border-white/10 bg-[#111111] text-zinc-300 transition hover:text-white"
+                  onClick={() => setGeminiModelRaw(DEFAULT_GEMINI_MODEL)}
+                  className="text-[11px] font-bold text-zinc-400 underline-offset-2 hover:text-[#C6FF4A] hover:underline"
                 >
-                  {showApiKey ? (
-                    <EyeOff className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
-                  )}
+                  Pakai default ({DEFAULT_GEMINI_MODEL})
                 </button>
               </div>
-
+              <input
+                id="setting-gemini-model"
+                data-testid="setting-gemini-model"
+                type="text"
+                value={geminiModelRaw}
+                onChange={(e) => setGeminiModelRaw(e.target.value)}
+                placeholder={DEFAULT_GEMINI_MODEL}
+                autoComplete="off"
+                spellCheck={false}
+                className="font-mono mt-2 min-h-[46px] w-full rounded-xl border border-white/10 bg-[#111111] px-3.5 py-2.5 text-sm font-medium text-white placeholder:text-zinc-600 focus:border-[#C6FF4A] focus:outline-none"
+              />
               <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
-                Disimpan di browser (<span className="font-mono">localStorage</span>) sebagai
-                cadangan apabila <span className="font-mono">VITE_GEMINI_API_KEY</span> tidak
-                terpasang di environment.
+                Dipakai oleh server untuk Impor Screenshot, Nilai Order, dan Chat Asisten. Default:{' '}
+                <span className="font-mono text-zinc-200">{DEFAULT_GEMINI_MODEL}</span>.
               </p>
-
-              {/* Gemini Model Name Field */}
-              <div className="mt-4 border-t border-white/[0.08] pt-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor="setting-gemini-model"
-                    className="block text-[11px] font-extrabold uppercase tracking-wider text-[#C6FF4A]"
-                  >
-                    Nama Model Gemini
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setGeminiModelRaw(DEFAULT_GEMINI_MODEL)}
-                    className="text-[11px] font-bold text-zinc-400 underline-offset-2 hover:text-[#C6FF4A] hover:underline"
-                  >
-                    Pakai default ({DEFAULT_GEMINI_MODEL})
-                  </button>
-                </div>
-                <input
-                  id="setting-gemini-model"
-                  data-testid="setting-gemini-model"
-                  type="text"
-                  value={geminiModelRaw}
-                  onChange={(e) => setGeminiModelRaw(e.target.value)}
-                  placeholder={DEFAULT_GEMINI_MODEL}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="font-mono mt-1.5 min-h-[46px] w-full rounded-xl border border-white/10 bg-[#111111] px-3.5 py-2.5 text-sm font-medium text-white placeholder:text-zinc-600 focus:border-[#C6FF4A] focus:outline-none"
-                />
-                <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
-                  Dipakai untuk Impor Screenshot, Nilai Order, dan Chat Asisten. Default:{' '}
-                  <span className="font-mono text-zinc-200">{DEFAULT_GEMINI_MODEL}</span>.
-                </p>
-              </div>
             </div>
           </div>
 
@@ -521,9 +453,8 @@ export const PengaturanTab: React.FC<PengaturanTabProps> = ({
         </div>
 
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-          Unduh seluruh order lama, trip, penilaian popup, dan pengaturan ke satu file
-          JSON. <strong className="text-zinc-200">Gemini API Key tidak disertakan</strong>{' '}
-          demi keamanan kunci Anda.
+          Unduh seluruh order lama, trip, penilaian popup, dan pengaturan ke satu file JSON
+          untuk cadangan antar-perangkat.
         </p>
 
         <div className="mt-3 rounded-2xl border border-white/[0.06] bg-[#111111] px-3.5 py-2.5 text-xs">

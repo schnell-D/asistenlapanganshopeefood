@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   Check,
   Edit3,
-  KeyRound,
   Loader2,
   Settings,
   ThumbsDown,
@@ -27,7 +26,6 @@ import {
 
 export type OrderEvalModalState =
   | { status: 'closed' }
-  | { status: 'missing-key' }
   | { status: 'error'; message: string; suggestSettings: boolean }
   | { status: 'processing'; fileName: string }
   | {
@@ -172,53 +170,6 @@ export const OrderEvalModal: React.FC<OrderEvalModalProps> = ({
       data-testid="order-eval-modal"
     >
       <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#161616] text-white shadow-2xl sm:rounded-3xl">
-        {/* Missing API Key */}
-        {state.status === 'missing-key' && (
-          <div className="p-6">
-            <div className="flex items-start justify-between gap-3">
-              <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300 border border-amber-400/30">
-                <KeyRound className="h-6 w-6" aria-hidden="true" />
-              </span>
-              <button
-                type="button"
-                onClick={onCancel}
-                aria-label="Tutup dialog"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#111111] text-zinc-400 hover:text-white"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-            <h2
-              id="order-eval-modal-title"
-              className="mt-4 font-display text-lg font-extrabold text-white"
-            >
-              Gemini API Key belum diatur
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-              Untuk membaca popup order dengan <strong>Nilai Order</strong>, isi terlebih
-              dahulu <strong>Gemini API Key</strong> di halaman Pengaturan (atau pasang{' '}
-              <span className="font-mono text-xs">VITE_GEMINI_API_KEY</span>).
-            </p>
-            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C6FF4A] px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-[#111111] transition hover:brightness-95"
-              >
-                <Settings className="h-4 w-4" aria-hidden="true" />
-                <span>Buka Pengaturan</span>
-              </button>
-              <button
-                type="button"
-                onClick={onCancel}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-[#111111] px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 hover:text-white"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* Friendly Red Error State */}
         {state.status === 'error' && (
           <div className="p-6" role="alert" data-testid="order-eval-error-dialog">

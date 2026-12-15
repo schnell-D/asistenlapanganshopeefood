@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   AlertCircle,
-  AlertTriangle,
   Check,
   GitMerge,
   Loader2,
@@ -21,7 +20,6 @@ import {
 
 export type ImportModalState =
   | { status: 'closed' }
-  | { status: 'missing-key' }
   | { status: 'error'; message: string; suggestSettings: boolean }
   | {
       status: 'processing';
@@ -70,71 +68,6 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
       data-testid="screenshot-import-modal"
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
     >
-      {/* Missing API Key Prompt */}
-      {state.status === 'missing-key' && (
-        <div
-          data-testid="missing-gemini-key-dialog"
-          className="w-full max-w-md rounded-t-3xl border border-white/10 bg-[#1A1A1A] p-6 shadow-2xl sm:rounded-3xl"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400">
-                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-[11px] font-extrabold uppercase tracking-widest text-amber-400">
-                  GEMINI API KEY DIPERLUKAN
-                </p>
-                <h2
-                  id="screenshot-modal-title"
-                  className="font-display text-lg font-extrabold text-white"
-                >
-                  Kunci Gemini Belum Diisi
-                </h2>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onCancel}
-              aria-label="Tutup dialog"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#111111] text-zinc-400 hover:text-white"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <p className="mt-4 text-sm leading-relaxed text-zinc-300">
-            Fitur Impor Screenshot membutuhkan <strong className="text-white">Gemini API Key</strong>.
-            Environment <span className="font-mono text-xs text-[#C6FF4A]">VITE_GEMINI_API_KEY</span>{' '}
-            belum terpasang dan kolom cadangan di Pengaturan masih kosong.
-          </p>
-          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-            Buka menu <strong className="text-white">Pengaturan</strong> lalu isi kolom{' '}
-            <strong className="text-white">Gemini API Key</strong> untuk langsung mengaktifkan impor
-            screenshot.
-          </p>
-
-          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
-            <button
-              type="button"
-              data-testid="go-to-settings-for-key-btn"
-              onClick={onOpenSettings}
-              className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C6FF4A] px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-[#111111] transition hover:brightness-95 active:scale-[0.98]"
-            >
-              <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Buka Pengaturan</span>
-            </button>
-            <button
-              type="button"
-              onClick={onCancel}
-              className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-[#111111] px-5 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 transition hover:bg-white/10"
-            >
-              Tutup
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Friendly Red Error Dialog */}
       {state.status === 'error' && (
         <div

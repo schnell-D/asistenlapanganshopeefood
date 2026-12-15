@@ -163,9 +163,10 @@ test('formatAssistantErrorMessage handles 404 NOT_FOUND raw JSON, missing key, q
   assert.equal(formatted404.includes('{'), false);
 
   assert.ok(
-    formatAssistantErrorMessage(new Error('MISSING_API_KEY'), true).includes(
-      'Pengaturan'
-    )
+    formatAssistantErrorMessage(
+      { status: 503, message: 'MISSING_SERVER_API_KEY' },
+      true
+    ).includes('Settings > Secrets')
   );
   assert.ok(
     formatAssistantErrorMessage(new Error('429 RESOURCE_EXHAUSTED'), true).includes(
@@ -182,7 +183,7 @@ test('formatAssistantErrorMessage handles 404 NOT_FOUND raw JSON, missing key, q
   );
   assert.ok(
     formatAssistantErrorMessage(new Error('API_KEY_INVALID 403'), true).includes(
-      'Pengaturan'
+      'Settings > Secrets'
     )
   );
 });
@@ -205,7 +206,7 @@ test('sendAssistantChatMessage uses DEFAULT_GEMINI_MODEL and custom geminiModel,
   let capturedContentsCount = 0;
   let capturedLastRole = '';
 
-  const settings = { ...DEFAULT_APP_SETTINGS, geminiApiKey: 'AIzaTestKey123' };
+  const settings = { ...DEFAULT_APP_SETTINGS };
   const history: ChatMessage[] = Array.from({ length: 14 }, (_, i) => ({
     id: `h-${i}`,
     role: i % 2 === 0 ? 'user' : 'assistant',

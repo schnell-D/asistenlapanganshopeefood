@@ -29,7 +29,6 @@ import {
   formatGeminiErrorDetails,
   parsePopupScreenshotWithGemini,
   parseScreenshotWithGemini,
-  resolveGeminiApiKey,
   resolveGeminiModel,
 } from './utils/geminiScreenshotService';
 import {
@@ -153,7 +152,6 @@ export default function App() {
     bundle: ParsedBackupBundle;
     fileName: string;
   } | null>(null);
-  const activeGeminiKey = useMemo(() => resolveGeminiApiKey(settings), [settings]);
   const activeGeminiModel = useMemo(() => resolveGeminiModel(settings), [settings]);
   const structuredTrips = useMemo(
     () => migrateLegacyOrders(orders, settings).orders,
@@ -467,11 +465,6 @@ export default function App() {
   };
 
   const handleImportScreenshots = async (fileList: FileList) => {
-    if (!activeGeminiKey) {
-      setImportModal({ status: 'missing-key' });
-      return;
-    }
-
     const allFiles = Array.from(fileList);
     if (allFiles.length === 0) return;
 
@@ -498,7 +491,6 @@ export default function App() {
         const resizedPayload = await compressScreenshotForGemini(file);
         const extracted = await parseScreenshotWithGemini({
           payload: resizedPayload,
-          apiKey: activeGeminiKey,
           model: activeGeminiModel,
           todayDateKey: clock.dateKey,
         });
@@ -566,11 +558,6 @@ export default function App() {
   };
 
   const handleEvaluatePopupOrder = async (file: File) => {
-    if (!activeGeminiKey) {
-      setOrderEvalModal({ status: 'missing-key' });
-      return;
-    }
-
     const startedAt =
       typeof performance !== 'undefined' ? performance.now() : Date.now();
     setOrderEvalModal({
@@ -585,7 +572,6 @@ export default function App() {
       });
       const result = await parsePopupScreenshotWithGemini({
         payload: resizedPayload,
-        apiKey: activeGeminiKey,
         model: activeGeminiModel,
       });
       const totalElapsedMs = Math.max(
@@ -710,7 +696,7 @@ export default function App() {
     const ts = backupNow.getTime();
     setLastBackupAt(ts);
     saveLastBackupAt(ts);
-    showToast('Cadangan JSON diunduh (Gemini API Key tidak disertakan).');
+    showToast('Cadangan JSON berhasil diunduh.');
   };
 
   const handleSelectRestoreFile = async (file: File) => {
@@ -813,12 +799,10 @@ export default function App() {
                 settings={settings}
                 todayDateKey={clock.dateKey}
                 currentHourWib={clock.hour}
-                hasGeminiApiKey={Boolean(activeGeminiKey)}
                 backupReminder={backupReminder}
                 onNavigate={setActiveTab}
                 onImportScreenshots={handleImportScreenshots}
                 onEvaluatePopupOrder={handleEvaluatePopupOrder}
-                onMissingGeminiKey={() => setImportModal({ status: 'missing-key' })}
               />
             )}
 
@@ -879,9 +863,7 @@ export default function App() {
                 popupEvaluations={popupEvaluations}
                 settings={settings}
                 todayDateKey={clock.dateKey}
-                hasGeminiApiKey={Boolean(activeGeminiKey)}
                 onImportScreenshots={handleImportScreenshots}
-                onMissingGeminiKey={() => setImportModal({ status: 'missing-key' })}
                 onBackHome={() => setActiveTab('beranda')}
               />
             )}
@@ -894,7 +876,6 @@ export default function App() {
                 finance={finance}
                 settings={settings}
                 hotspots={hotspotEvaluations}
-                hasGeminiApiKey={Boolean(activeGeminiKey)}
                 onSaveMessages={setChatMessages}
                 onOpenSettings={() => setActiveTab('pengaturan')}
                 onBackHome={() => setActiveTab('beranda')}

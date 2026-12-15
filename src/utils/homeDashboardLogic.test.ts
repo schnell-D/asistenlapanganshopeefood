@@ -13,17 +13,18 @@ import {
   sanitizeSettings,
 } from './homeDashboardLogic';
 
-test('version system exposes APP_VERSION 1.5.1 and structured CHANGELOG', () => {
-  assert.equal(APP_VERSION, '1.5.1');
-  assert.ok(CHANGELOG.length >= 8);
-  assert.equal(CHANGELOG[0].version, '1.5.1');
-  assert.equal(CHANGELOG[1].version, '1.5');
-  assert.equal(CHANGELOG[2].version, '1.4');
-  assert.equal(CHANGELOG[3].version, '1.3');
-  assert.equal(CHANGELOG[4].version, '1.2');
-  assert.equal(CHANGELOG[5].version, '1.1.1');
-  assert.equal(CHANGELOG[6].version, '1.1');
-  assert.equal(CHANGELOG[7].version, '1.0');
+test('version system exposes APP_VERSION 1.5.2 and structured CHANGELOG', () => {
+  assert.equal(APP_VERSION, '1.5.2');
+  assert.ok(CHANGELOG.length >= 9);
+  assert.equal(CHANGELOG[0].version, '1.5.2');
+  assert.equal(CHANGELOG[1].version, '1.5.1');
+  assert.equal(CHANGELOG[2].version, '1.5');
+  assert.equal(CHANGELOG[3].version, '1.4');
+  assert.equal(CHANGELOG[4].version, '1.3');
+  assert.equal(CHANGELOG[5].version, '1.2');
+  assert.equal(CHANGELOG[6].version, '1.1.1');
+  assert.equal(CHANGELOG[7].version, '1.1');
+  assert.equal(CHANGELOG[8].version, '1.0');
   assert.ok(CHANGELOG[0].changes.length >= 2);
   assert.equal(DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash-lite');
   assert.equal(GEMINI_VISION_MODEL, 'gemini-3.5-flash-lite');

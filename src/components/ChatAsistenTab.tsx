@@ -36,7 +36,6 @@ interface ChatAsistenTabProps {
   finance: DailyFinance;
   settings: AppSettings;
   hotspots: SpotHotspotStatus[];
-  hasGeminiApiKey: boolean;
   onSaveMessages: (next: ChatMessage[]) => void;
   onOpenSettings: () => void;
   onBackHome: () => void;
@@ -57,7 +56,6 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
   finance,
   settings,
   hotspots,
-  hasGeminiApiKey,
   onSaveMessages,
   onOpenSettings,
   onBackHome,
@@ -105,14 +103,6 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
     ) {
       setErrorSuggestSettings(false);
       setErrorMsg('Tunggu sebentar (2 detik) sebelum mengirim pertanyaan berikutnya.');
-      return;
-    }
-
-    if (!hasGeminiApiKey) {
-      setErrorSuggestSettings(true);
-      setErrorMsg(
-        'Gemini API Key belum diatur. Buka menu Pengaturan untuk mengisi API Key terlebih dahulu.'
-      );
       return;
     }
 
@@ -326,7 +316,7 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
               <span className="leading-snug">{errorMsg}</span>
             </div>
-            {(!hasGeminiApiKey || errorSuggestSettings) && (
+            {errorSuggestSettings && (
               <button
                 type="button"
                 data-testid="chat-error-settings-btn"
@@ -397,7 +387,7 @@ export const ChatAsistenTab: React.FC<ChatAsistenTabProps> = ({
                 </h2>
                 <p className="font-mono-num mt-0.5 text-[11px] text-zinc-400">
                   {builtContext.context.tripsTerakhir.length} trip terakhir ·{' '}
-                  {builtContext.estimatedTokens} est. token (maks 6.000) · API Key &amp; gambar tidak pernah dikirim
+                  {builtContext.estimatedTokens} est. token (maks 6.000) · Gambar tidak pernah dikirim
                 </p>
               </div>
               <button

@@ -35,12 +35,10 @@ interface BerandaTabProps {
   settings: AppSettings;
   todayDateKey: string;
   currentHourWib: number;
-  hasGeminiApiKey: boolean;
   backupReminder: { show: boolean; daysSinceBackup: number | null };
   onNavigate: (tab: TabId) => void;
   onImportScreenshots: (files: FileList) => void;
   onEvaluatePopupOrder: (file: File) => void;
-  onMissingGeminiKey: () => void;
 }
 
 const CHART_W = 540;
@@ -56,12 +54,10 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
   settings,
   todayDateKey,
   currentHourWib,
-  hasGeminiApiKey,
   backupReminder,
   onNavigate,
   onImportScreenshots,
   onEvaluatePopupOrder,
-  onMissingGeminiKey,
 }) => {
   const gradientId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -69,18 +65,10 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
 
   const handleImportButtonClick = () => {
-    if (!hasGeminiApiKey) {
-      onMissingGeminiKey();
-      return;
-    }
     fileInputRef.current?.click();
   };
 
   const handleNilaiOrderClick = () => {
-    if (!hasGeminiApiKey) {
-      onMissingGeminiKey();
-      return;
-    }
     popupFileInputRef.current?.click();
   };
 

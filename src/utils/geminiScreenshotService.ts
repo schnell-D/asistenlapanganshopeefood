@@ -1,4 +1,3 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type {
   AppSettings,
   PopupExtractionData,
@@ -15,21 +14,11 @@ import {
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_VISION_MODEL = DEFAULT_GEMINI_MODEL;
 
-export function resolveGeminiApiKey(settings: Pick<AppSettings, 'geminiApiKey'>): string {
-  const envKey = (import.meta.env?.VITE_GEMINI_API_KEY ?? '').trim();
-  if (envKey) return envKey;
-  return (settings.geminiApiKey ?? '').trim();
-}
-
 export function resolveGeminiModel(
   settings?: Pick<AppSettings, 'geminiModel'> | null
 ): string {
   const configured = (settings?.geminiModel ?? '').trim();
   return configured || DEFAULT_GEMINI_MODEL;
-}
-
-export function hasEnvGeminiApiKey(): boolean {
-  return Boolean((import.meta.env?.VITE_GEMINI_API_KEY ?? '').trim());
 }
 
 export interface GeminiErrorDetails {
@@ -126,10 +115,16 @@ export function formatGeminiErrorDetails(
     };
   }
 
-  if (combinedText.includes('MISSING_API_KEY') || lower.includes('api key belum')) {
+  if (
+    statusCode === 503 ||
+    combinedText.includes('MISSING_SERVER_API_KEY') ||
+    combinedText.includes('MISSING_API_KEY') ||
+    lower.includes('settings > secrets')
+  ) {
     return {
-      message: 'Gemini API Key belum diatur. Buka menu Pengaturan untuk mengisi API Key terlebih dahulu.',
-      suggestSettings: true,
+      message:
+        'Layanan AI belum siap. Periksa kunci Gemini server di panel Settings > Secrets.',
+      suggestSettings: false,
       isNotFound: false,
     };
   }
@@ -144,8 +139,9 @@ export function formatGeminiErrorDetails(
     lower.includes('permission_denied')
   ) {
     return {
-      message: 'Gemini API Key tidak valid atau ditolak. Periksa kembali key di menu Pengaturan.',
-      suggestSettings: true,
+      message:
+        'Kunci Gemini server tidak valid atau ditolak. Periksa pengaturan di panel Settings > Secrets.',
+      suggestSettings: false,
       isNotFound: false,
     };
   }
@@ -215,7 +211,7 @@ export function formatGeminiErrorDetails(
   }
 
   return {
-    message: 'Permintaan ke Gemini gagal diproses. Coba lagi atau periksa model & API key di Pengaturan.',
+    message: 'Permintaan ke Gemini gagal diproses. Coba lagi atau periksa nama model di Pengaturan.',
     suggestSettings: false,
     isNotFound: false,
   };
@@ -230,7 +226,7 @@ export function buildScreenshotGenerateConfig(
     responseMimeType: 'application/json',
     responseSchema,
     thinkingConfig: {
-      thinkingLevel: ThinkingLevel.MINIMAL,
+      thinkingLevel: 'MINIMAL',
     },
   };
 }
@@ -269,149 +265,6 @@ export interface GeminiScreenshotResponseRaw {
     items?: GeminiRiwayatCardRaw[];
   };
 }
-
-const SCREENSHOT_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    jenisLayar: {
-      type: Type.STRING,
-      enum: ['rincian', 'riwayat', 'lainnya'],
-      description:
-        'Jenis layar ShopeeFood Driver: "rincian" untuk layar Rincian Pesanan, "riwayat" untuk layar daftar Riwayat Pesanan, atau "lainnya" jika bukan screenshot ShopeeFood.',
-    },
-    rincian: {
-      type: Type.OBJECT,
-      description: 'Isi hanya jika jenisLayar adalah "rincian".',
-      properties: {
-        orders: {
-          type: Type.ARRAY,
-          description:
-            'Daftar 1 atau 2 pesanan (pesanan gabungan seperti #194 dan #195). Jika nama resto tidak terlihat karena layar di-scroll, isi resto dengan string kosong "".',
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              noPesanan: {
-                type: Type.STRING,
-                description: 'Nomor pesanan, misalnya "#194" atau "194".',
-              },
-              resto: {
-                type: Type.STRING,
-                description: 'Nama restoran/merchant, atau "" jika tidak terlihat.',
-              },
-              jamSelesai: {
-                type: Type.STRING,
-                description: 'Jam selesai khusus order ini dalam format HH:MM jika ada, atau "".',
-              },
-            },
-            required: ['noPesanan', 'resto'],
-          },
-        },
-        gabungan: {
-          type: Type.BOOLEAN,
-          description: 'True jika pesanan gabungan (>= 2 order dalam satu trip).',
-        },
-        biayaPengantaran: {
-          type: Type.INTEGER,
-          description: 'Nominal biaya pengantaran dalam Rupiah (bilangan bulat positif).',
-        },
-        tip: {
-          type: Type.INTEGER,
-          description: 'Nominal tip pelanggan dalam Rupiah (0 jika tidak ada).',
-        },
-        totalPendapatan: {
-          type: Type.INTEGER,
-          description: 'Total pendapatan trip dalam Rupiah (tidak termasuk tagih tunai).',
-        },
-        poin: {
-          type: Type.NUMBER,
-          description: 'Jumlah seluruh poin insentif yang tampil di layar (dijumlahkan semua).',
-        },
-        tagihTunai: {
-          type: Type.INTEGER,
-          description:
-            'Nominal tagih tunai dalam Rupiah. Angka negatif (misal -45000) berarti order COD. 0 jika bukan COD / tidak ada tagih tunai.',
-        },
-        jamDiterima: {
-          type: Type.STRING,
-          description: 'Jam Diterima dalam format HH:MM, atau "" jika tidak ada.',
-        },
-        jamTiba: {
-          type: Type.STRING,
-          description: 'Jam Tiba di resto dalam format HH:MM, atau "" jika tidak ada.',
-        },
-        jamDiambil: {
-          type: Type.STRING,
-          description: 'Jam Diambil dalam format HH:MM, atau "" jika tidak ada.',
-        },
-        jamSelesai: {
-          type: Type.STRING,
-          description:
-            'Jam Selesai terakhir dari trip dalam format HH:MM (jika gabungan beda jam selesai, pilih jam selesai paling akhir).',
-        },
-      },
-    },
-    riwayat: {
-      type: Type.OBJECT,
-      description: 'Isi hanya jika jenisLayar adalah "riwayat".',
-      properties: {
-        tanggalTeks: {
-          type: Type.STRING,
-          description: 'Teks tanggal dari filter tanggal di bagian atas layar, misalnya "13 Des 2026".',
-        },
-        items: {
-          type: Type.ARRAY,
-          description:
-            'Daftar kartu riwayat pesanan yang lengkap (abaikan kartu yang terpotong dan tidak punya jam atau total).',
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              jamSelesai: {
-                type: Type.STRING,
-                description: 'Jam selesai kartu dalam format HH:MM.',
-              },
-              totalPendapatan: {
-                type: Type.INTEGER,
-                description: 'Total pendapatan kartu dalam Rupiah (bilangan bulat).',
-              },
-              restos: {
-                type: Type.ARRAY,
-                description: 'Daftar nama restoran pada kartu.',
-                items: { type: Type.STRING },
-              },
-              gabungan: {
-                type: Type.BOOLEAN,
-                description: 'True jika ada penanda "Pesanan Gabungan" atau lebih dari 1 resto/order.',
-              },
-              cod: {
-                type: Type.BOOLEAN,
-                description: 'True jika tertera penanda COD/tunai pada kartu.',
-              },
-            },
-            required: ['jamSelesai', 'totalPendapatan', 'restos', 'gabungan'],
-          },
-        },
-      },
-    },
-  },
-  required: ['jenisLayar'],
-};
-
-const SYSTEM_PROMPT = `Kamu adalah pembaca OCR terstruktur untuk screenshot aplikasi ShopeeFood Driver Indonesia.
-Abaikan semua elemen overlay sistem seperti teks "Driver has detected this screenshot", tombol "Saran & Masukan", status bar baterai/jam HP, dan navigasi bawah HP.
-
-Tentukan jenisLayar:
-1. "rincian": Layar Rincian Pesanan (memiliki rincian pendapatan seperti Biaya Pengantaran, Tip, Poin, Tagih Tunai, dan log waktu Diterima / Tiba / Diambil / Selesai).
-   - Satu layar bisa berisi 1 order atau 2 order gabungan (misal #194 dan #195, resto bisa sama atau berbeda).
-   - Pendapatan dan jam Diterima/Tiba/Diambil dipakai bersama; bila tiap order punya jam Selesai berbeda, gunakan jam Selesai paling akhir sebagai jamSelesai trip.
-   - Jika layar sudah di-scroll sehingga nama resto tidak terlihat, biarkan resto = "" namun tetap ekstrak semua angka dan jam yang terlihat.
-   - Jumlahkan semua poin insentif yang tertera menjadi satu angka poin.
-   - Jika ada Tagih Tunai bernilai minus (contoh -Rp45.000), isi tagihTunai sebagai angka negatif (-45000). Tagih tunai bukan pendapatan.
-2. "riwayat": Layar Riwayat Pesanan (daftar kartu pesanan harian beserta filter tanggal di atas, misalnya "13 Des 2026").
-   - Ambil per kartu: jam selesai (HH:MM), total pendapatan (Rupiah integer), daftar nama resto, dan penanda "Pesanan Gabungan".
-   - Abaikan kartu yang terpotong di atas/bawah layar yang tidak menampilkan jam selesai ATAU tidak menampilkan total pendapatan.
-3. "lainnya": Jika gambar bukan screenshot ShopeeFood Driver.
-
-Selalu kembalikan JSON murni sesuai skema.`;
 
 function toIntRp(val: unknown): number {
   if (typeof val === 'number' && Number.isFinite(val)) return Math.round(val);
@@ -553,38 +406,56 @@ export function mapGeminiResultToCandidates(
   return [];
 }
 
+async function postGeminiApi<T>(
+  endpoint: string,
+  body: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<T> {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+
+  let parsedBody: Record<string, unknown> | null = null;
+  try {
+    parsedBody = (await response.json()) as Record<string, unknown>;
+  } catch {
+    parsedBody = null;
+  }
+
+  if (!response.ok) {
+    throw {
+      status: response.status,
+      ...(parsedBody ?? {}),
+      message:
+        parsedBody &&
+        parsedBody.error &&
+        typeof (parsedBody.error as Record<string, unknown>).message === 'string'
+          ? String((parsedBody.error as Record<string, unknown>).message)
+          : `HTTP ${response.status}`,
+    };
+  }
+
+  return (parsedBody ?? {}) as T;
+}
+
 export async function parseScreenshotWithGemini(params: {
   payload: ResizedScreenshotPayload;
-  apiKey: string;
   model?: string;
   todayDateKey: string;
 }): Promise<ScreenshotDraftCandidate[]> {
-  const { payload, apiKey, model, todayDateKey } = params;
+  const { payload, model, todayDateKey } = params;
   const activeModel = (model ?? '').trim() || DEFAULT_GEMINI_MODEL;
-  const ai = new GoogleGenAI({ apiKey });
 
-  const response = await ai.models.generateContent({
+  const data = await postGeminiApi<{ text?: string }>('/api/gemini/screenshot', {
+    mimeType: payload.mimeType,
+    base64: payload.base64,
     model: activeModel,
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          {
-            inlineData: {
-              mimeType: payload.mimeType,
-              data: payload.base64,
-            },
-          },
-          {
-            text: 'Baca screenshot ShopeeFood Driver ini dan keluarkan JSON sesuai skema.',
-          },
-        ],
-      },
-    ],
-    config: buildScreenshotGenerateConfig(SYSTEM_PROMPT, SCREENSHOT_RESPONSE_SCHEMA),
   });
 
-  const text = (response.text ?? '').trim();
+  const text = (data.text ?? '').trim();
   if (!text) {
     throw new Error(`Gemini tidak mengembalikan data dari "${payload.fileName}".`);
   }
@@ -624,76 +495,6 @@ interface GeminiPopupResponseRaw {
   jarakAntarKm?: number | null;
   estimasiMenit?: number | null;
 }
-
-const POPUP_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    jenisLayar: {
-      type: Type.STRING,
-      enum: ['popup', 'lainnya'],
-      description:
-        'Isi "popup" jika gambar adalah layar penawaran / popup order baru ShopeeFood Driver, atau "lainnya" jika bukan.',
-    },
-    tarif: {
-      type: Type.NUMBER,
-      nullable: true,
-      description:
-        'Total pendapatan/ongkos yang ditawarkan pada popup (angka Rupiah, misal 12800). Isi null jika tidak terlihat.',
-    },
-    tip: {
-      type: Type.NUMBER,
-      nullable: true,
-      description: 'Nominal tip tambahan jika tertera terpisah. Isi null jika tidak terlihat.',
-    },
-    cod: {
-      type: Type.BOOLEAN,
-      nullable: true,
-      description: 'True jika ada penanda COD / bayar tunai / tagih tunai, false jika terlihat non-tunai/ShopeePay, atau null jika tidak jelas.',
-    },
-    gabungan: {
-      type: Type.BOOLEAN,
-      nullable: true,
-      description: 'True jika popup menunjukkan pesanan gabungan / >1 order. Null jika tidak terlihat.',
-    },
-    jumlahOrder: {
-      type: Type.INTEGER,
-      nullable: true,
-      description: 'Jumlah order pada popup (misal 1 atau 2). Isi null jika tidak terlihat.',
-    },
-    resto: {
-      type: Type.ARRAY,
-      nullable: true,
-      description: 'Daftar nama restoran/merchant yang terlihat pada popup. Null jika tidak terlihat.',
-      items: { type: Type.STRING },
-    },
-    jarakJemputKm: {
-      type: Type.NUMBER,
-      nullable: true,
-      description: 'Jarak menuju resto / jemput dalam km (misal 0.8). Isi null jika tidak terlihat.',
-    },
-    jarakAntarKm: {
-      type: Type.NUMBER,
-      nullable: true,
-      description: 'Jarak antar dari resto ke pelanggan dalam km (misal 2.4). Isi null jika tidak terlihat.',
-    },
-    estimasiMenit: {
-      type: Type.NUMBER,
-      nullable: true,
-      description: 'Estimasi waktu / durasi total dalam menit jika tertera di popup. Isi null jika tidak terlihat.',
-    },
-  },
-  required: ['jenisLayar'],
-};
-
-const POPUP_SYSTEM_PROMPT = `Kamu adalah pembaca OCR terstruktur untuk screenshot popup order masuk (tawaran pesanan baru) di aplikasi ShopeeFood Driver Indonesia.
-Abaikan semua overlay sistem seperti "Driver has detected this screenshot", jam HP, baterai, tombol mengambang, atau navigasi.
-
-ATURAN KRITIS:
-- Jangan PERNAH menebak angka atau teks yang tidak terlihat di layar. Jika suatu informasi tidak tertera atau terpotong, WAJIB isi null.
-- tarif adalah total pendapatan/ongkos yang tertera untuk driver (dalam Rupiah, tanpa titik/Rp).
-- jarakJemputKm dan jarakAntarKm dalam satuan kilometer (jika tertulis meter misalnya 400 m, konversi ke km: 0.4). Jika hanya ada satu jarak tanpa rincian jemput/antar yang jelas, jangan mengarang keduanya—isi null pada yang tidak jelas.
-- estimasiMenit hanya diisi jika ada teks estimasi waktu menit yang nyata di layar.
-- Kembalikan JSON murni sesuai skema.`;
 
 function toNullableNumber(val: unknown): number | null {
   if (val === null || val === undefined || val === '') return null;
@@ -751,39 +552,25 @@ export function normalizePopupExtraction(raw: GeminiPopupResponseRaw): PopupExtr
 
 export async function parsePopupScreenshotWithGemini(params: {
   payload: ResizedScreenshotPayload;
-  apiKey: string;
   model?: string;
 }): Promise<{ popup: PopupExtractionData; durationMs: number }> {
-  const { payload, apiKey, model } = params;
+  const { payload, model } = params;
   const activeModel = (model ?? '').trim() || DEFAULT_GEMINI_MODEL;
-  const ai = new GoogleGenAI({ apiKey });
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
-  const response = await ai.models.generateContent({
-    model: activeModel,
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          {
-            inlineData: {
-              mimeType: payload.mimeType,
-              data: payload.base64,
-            },
-          },
-          {
-            text: 'Baca screenshot popup order masuk ShopeeFood Driver ini. Isi null jika tidak terlihat.',
-          },
-        ],
-      },
-    ],
-    config: buildScreenshotGenerateConfig(POPUP_SYSTEM_PROMPT, POPUP_RESPONSE_SCHEMA),
-  });
+  const data = await postGeminiApi<{ text?: string; durationMs?: number }>(
+    '/api/gemini/popup',
+    {
+      mimeType: payload.mimeType,
+      base64: payload.base64,
+      model: activeModel,
+    }
+  );
 
   const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const durationMs = Math.max(100, Math.round(endedAt - startedAt));
 
-  const text = (response.text ?? '').trim();
+  const text = (data.text ?? '').trim();
   if (!text) {
     throw new Error(`Gemini tidak mengembalikan data dari popup "${payload.fileName}".`);
   }
@@ -804,4 +591,3 @@ export async function parsePopupScreenshotWithGemini(params: {
     durationMs,
   };
 }
-

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ThinkingLevel, Type } from '@google/genai';
 import {
   DEFAULT_GEMINI_MODEL,
   GEMINI_VISION_MODEL,
@@ -21,13 +20,13 @@ test('centralized Gemini model constant defaults to gemini-3.5-flash-lite and re
   );
 });
 
-test('buildScreenshotGenerateConfig sets ThinkingLevel.MINIMAL and omits thinkingBudget, penalties, and custom sampling', () => {
+test('buildScreenshotGenerateConfig sets MINIMAL thinkingLevel and omits thinkingBudget, penalties, and custom sampling', () => {
   const cfg = buildScreenshotGenerateConfig('test prompt', {
-    type: Type.OBJECT,
-    properties: { jenisLayar: { type: Type.STRING } },
+    type: 'object',
+    properties: { jenisLayar: { type: 'string' } },
   }) as Record<string, unknown>;
 
-  assert.deepEqual(cfg.thinkingConfig, { thinkingLevel: ThinkingLevel.MINIMAL });
+  assert.deepEqual(cfg.thinkingConfig, { thinkingLevel: 'MINIMAL' });
   assert.equal('thinkingBudget' in (cfg.thinkingConfig as Record<string, unknown>), false);
   assert.equal('thinking_budget' in (cfg.thinkingConfig as Record<string, unknown>), false);
   assert.equal('temperature' in cfg, false);
@@ -59,6 +58,11 @@ test('formatGeminiErrorDetails turns 404 / NOT_FOUND raw JSON into friendly mess
     'Model Gemini tidak tersedia. Ganti nama model di Pengaturan.'
   );
   assert.equal(resObj.suggestSettings, true);
+
+  // Server 503 missing key points to Settings > Secrets cleanly without suggestSettings form
+  const res503 = formatGeminiErrorDetails({ status: 503, message: 'MISSING_SERVER_API_KEY' }, true);
+  assert.equal(res503.suggestSettings, false);
+  assert.ok(res503.message.includes('Settings > Secrets'));
 
   // Unknown raw JSON error must never leak raw JSON
   const unknownJson = new Error('{"error":{"code":500,"status":"INTERNAL","message":"boom"}}');

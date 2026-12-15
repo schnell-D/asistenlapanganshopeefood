@@ -32,9 +32,7 @@ interface StatistikTabProps {
   popupEvaluations: PopupEvaluationRecord[];
   settings: AppSettings;
   todayDateKey: string;
-  hasGeminiApiKey: boolean;
   onImportScreenshots: (files: FileList) => void;
-  onMissingGeminiKey: () => void;
   onBackHome: () => void;
 }
 
@@ -330,9 +328,7 @@ export const StatistikTab: React.FC<StatistikTabProps> = ({
   popupEvaluations,
   settings,
   todayDateKey,
-  hasGeminiApiKey,
   onImportScreenshots,
-  onMissingGeminiKey,
   onBackHome,
 }) => {
   const [period, setPeriod] = useState<StatsPeriodFilter>('all');
@@ -357,10 +353,6 @@ export const StatistikTab: React.FC<StatistikTabProps> = ({
   );
 
   const handleShortcutImport = () => {
-    if (!hasGeminiApiKey) {
-      onMissingGeminiKey();
-      return;
-    }
     fileInputRef.current?.click();
   };
 
