@@ -6,17 +6,18 @@ import {
   Loader2,
   Plus,
   Settings,
-  Sparkles,
   X,
 } from 'lucide-react';
-import type { AppSettings } from '../types/field';
+import type { AppSettings, OrderQualityLabel } from '../types/field';
 import { formatRupiah } from '../utils/fieldLogic';
+import { getLabelDisplayName } from '../utils/labelConfig';
 import {
   calculateTripIncomeAndRate,
   computeTripDurationBreakdown,
   shiftIsoDate,
   type ScreenshotDraftCandidate,
 } from '../utils/tripLogic';
+import { Badge, Button, Card, Chip } from './ui';
 
 export type ImportModalState =
   | { status: 'closed' }
@@ -47,6 +48,12 @@ interface ScreenshotConfirmModalProps {
   onOpenSettings: () => void;
 }
 
+function getRateBadgeVariant(label: OrderQualityLabel): 'lime' | 'amber' | 'danger' {
+  if (label === 'CUAN') return 'lime';
+  if (label === 'STANDAR') return 'amber';
+  return 'danger';
+}
+
 export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
   state,
   todayDateKey,
@@ -66,27 +73,27 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
       aria-modal="true"
       aria-labelledby="screenshot-modal-title"
       data-testid="screenshot-import-modal"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-canvas/85 p-0 backdrop-blur-sm sm:items-center sm:p-4"
     >
       {/* Friendly Red Error Dialog */}
       {state.status === 'error' && (
         <div
           role="alert"
           data-testid="screenshot-error-dialog"
-          className="w-full max-w-md rounded-t-3xl border border-rose-500/40 bg-[#1A1A1A] p-6 shadow-2xl sm:rounded-3xl"
+          className="w-full max-w-md rounded-t-3xl border border-danger/45 bg-card p-6 shadow-2xl sm:rounded-3xl"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-rose-500/40 bg-rose-500/15 text-rose-400">
+              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-danger/45 bg-danger/15 text-danger">
                 <AlertCircle className="h-5 w-5" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-[11px] font-extrabold uppercase tracking-widest text-rose-400">
+                <p className="text-[11px] font-extrabold uppercase tracking-widest text-danger">
                   GAGAL MEMBACA SCREENSHOT
                 </p>
                 <h2
                   id="screenshot-modal-title"
-                  className="font-display text-lg font-extrabold text-white"
+                  className="font-display text-lg font-extrabold text-ink"
                 >
                   Proses Tidak Dapat Dilanjutkan
                 </h2>
@@ -96,37 +103,37 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
               type="button"
               onClick={onCancel}
               aria-label="Tutup dialog error"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#111111] text-zinc-400 hover:text-white"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-card2 text-muted transition hover:text-ink"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-sm leading-relaxed text-rose-100">
+          <div className="mt-4 rounded-2xl border border-danger/40 bg-danger/15 p-3.5 text-sm leading-relaxed text-ink">
             {state.message}
           </div>
 
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
             {state.suggestSettings && (
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="lg"
                 data-testid="screenshot-error-settings-btn"
                 onClick={onOpenSettings}
-                className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C6FF4A] px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-[#111111] transition hover:brightness-95 active:scale-[0.98]"
+                className="flex-1"
               >
                 <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Buka Pengaturan</span>
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="lg"
               onClick={onCancel}
-              className={`inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-[#111111] px-5 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 transition hover:bg-white/10 ${
-                state.suggestSettings ? '' : 'flex-1'
-              }`}
+              className={state.suggestSettings ? '' : 'flex-1'}
             >
               Tutup
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -135,30 +142,30 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
       {state.status === 'processing' && (
         <div
           data-testid="screenshot-processing-dialog"
-          className="w-full max-w-md rounded-t-3xl border border-white/10 bg-[#1A1A1A] p-6 text-center shadow-2xl sm:rounded-3xl"
+          className="w-full max-w-md rounded-t-3xl border border-line bg-card p-6 text-center shadow-2xl sm:rounded-3xl"
         >
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#C6FF4A]/15 text-[#C6FF4A]">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-accent/35 bg-accent/15 text-accent">
             <Loader2 className="h-7 w-7 animate-spin" aria-hidden="true" />
           </div>
 
-          <p className="mt-4 text-[11px] font-extrabold uppercase tracking-widest text-[#C6FF4A]">
+          <p className="mt-4 text-[11px] font-extrabold uppercase tracking-widest text-muted">
             MEMBACA SCREENSHOT ({state.currentIndex}/{state.totalFiles})
           </p>
           <h2
             id="screenshot-modal-title"
-            className="mt-1 font-display text-lg font-extrabold text-white"
+            className="mt-1 font-display text-lg font-extrabold text-ink"
           >
             Gemini sedang memproses gambar...
           </h2>
-          <p className="mt-2 truncate text-xs font-medium text-zinc-400">
+          <p className="mt-2 truncate text-xs font-medium text-muted">
             {state.currentFileName}
           </p>
-          <p className="mt-3 text-[11px] text-zinc-500">
+          <p className="mt-3 text-[11px] text-muted">
             Gambar dikecilkan ke maks 900px di browser dan otomatis dibuang setelah dibaca.
           </p>
 
           {state.errors.length > 0 && (
-            <div className="mt-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-left text-xs text-rose-300">
+            <div className="mt-4 rounded-2xl border border-danger/40 bg-danger/15 p-3 text-left text-xs text-ink">
               {state.errors.map((err, i) => (
                 <p key={i}>{err}</p>
               ))}
@@ -171,21 +178,21 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
       {state.status === 'confirm' && (
         <div
           data-testid="screenshot-confirm-dialog"
-          className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-t-3xl border border-white/10 bg-[#1A1A1A] shadow-2xl sm:rounded-3xl"
+          className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-t-3xl border border-line bg-card shadow-2xl sm:rounded-3xl"
         >
           {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] px-5 py-4 sm:px-6">
+          <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
             <div>
-              <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#C6FF4A]">
+              <p className="text-[11px] font-extrabold uppercase tracking-widest text-muted">
                 KONFIRMASI IMPOR SCREENSHOT
               </p>
               <h2
                 id="screenshot-modal-title"
-                className="font-display text-lg font-extrabold text-white"
+                className="font-display text-lg font-extrabold text-ink"
               >
                 Periksa &amp; Edit Data Trip ({state.candidates.length})
               </h2>
-              <p className="mt-0.5 text-xs text-zinc-400">
+              <p className="mt-0.5 text-xs text-muted">
                 {state.candidates.filter((c) => c.included).length} dipilih untuk disimpan
                 {state.candidates.some((c) => c.duplicateReason !== null)
                   ? ` · ${state.candidates.filter((c) => c.duplicateReason !== null).length} duplikat dilewati`
@@ -196,7 +203,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
               type="button"
               onClick={onCancel}
               aria-label="Batal impor screenshot"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#111111] text-zinc-400 hover:text-white"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-card2 text-muted transition hover:text-ink"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -205,8 +212,8 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
           {/* Body: Scrollable Editable Cards */}
           <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
             {state.errors.length > 0 && (
-              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
-                <p className="font-extrabold uppercase tracking-wider text-amber-400">
+              <div className="rounded-2xl border border-warn/40 bg-warn/15 p-3.5 text-xs text-ink">
+                <p className="font-extrabold uppercase tracking-wider text-warn">
                   Catatan Gambar Dilewati:
                 </p>
                 <ul className="mt-1 space-y-1">
@@ -238,20 +245,16 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
               const isMerge = Boolean(cand.mergeTargetId);
 
               return (
-                <div
+                <Card
                   key={cand.draftId}
+                  variant={!cand.included ? 'inset' : isMerge ? 'accent' : 'inset'}
+                  padding="sm"
                   data-testid={`confirm-card-${cardIdx}`}
-                  className={`rounded-3xl border p-4 transition-colors ${
-                    !cand.included
-                      ? 'border-white/5 bg-[#141414] opacity-70'
-                      : isMerge
-                      ? 'border-[#C6FF4A]/45 bg-[#141810]'
-                      : 'border-white/10 bg-[#111111]'
-                  }`}
+                  className={!cand.included ? 'opacity-70' : ''}
                 >
                   {/* Card Top Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs font-extrabold uppercase tracking-wider text-white">
+                    <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs font-extrabold uppercase tracking-wider text-ink">
                       <input
                         type="checkbox"
                         checked={cand.included}
@@ -261,7 +264,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                             included: e.target.checked,
                           }))
                         }
-                        className="h-5 w-5 rounded border-white/20 bg-[#1A1A1A] accent-[#C6FF4A]"
+                        className="h-5 w-5 rounded border-line bg-card accent-accent"
                       />
                       <span>
                         {cand.sumber === 'rincian' ? 'Rincian Pesanan' : 'Riwayat Pesanan'}
@@ -270,85 +273,65 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       {isDuplicate && (
-                        <span
-                          data-testid={`duplicate-badge-${cardIdx}`}
-                          className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-300"
-                        >
+                        <Badge variant="amber" data-testid={`duplicate-badge-${cardIdx}`}>
                           Sudah ada · dilewati
-                        </span>
+                        </Badge>
                       )}
                       {!isDuplicate && isMerge && (
-                        <span
-                          data-testid={`merge-badge-${cardIdx}`}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#C6FF4A] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#111111]"
-                        >
+                        <Badge variant="lime" data-testid={`merge-badge-${cardIdx}`}>
                           <GitMerge className="h-3 w-3" aria-hidden="true" />
                           <span>Lengkapi Riwayat</span>
-                        </span>
+                        </Badge>
                       )}
-                      {cand.gabungan && (
-                        <span className="rounded-lg border border-sky-400/40 bg-sky-400/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
-                          GABUNGAN
-                        </span>
-                      )}
-                      {cand.cod && (
-                        <span className="rounded-lg border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
-                          COD
-                        </span>
-                      )}
+                      {cand.gabungan && <Badge variant="neutral">GABUNGAN</Badge>}
+                      {cand.cod && <Badge variant="amber">COD</Badge>}
                     </div>
                   </div>
 
                   {isMerge && cand.mergeTargetSummary && (
-                    <p className="mt-2 rounded-xl border border-[#C6FF4A]/25 bg-[#C6FF4A]/10 px-3 py-2 text-[11px] text-[#E6FFAD]">
+                    <p className="mt-2 rounded-2xl border border-accent/35 bg-accent/10 px-3 py-2 text-[11px] text-ink">
                       Cocok dengan trip Riwayat tersimpan ({cand.mergeTargetSummary}). Menyimpan
                       akan melengkapi data tanpa membuat duplikat.
                     </p>
                   )}
 
-                  {/* Date Picker + Quick "Kemarin" Button */}
-                  <div className="mt-3 rounded-2xl border border-white/[0.07] bg-[#1A1A1A] p-3">
+                  {/* Date Picker + Quick "Kemarin" Chip */}
+                  <Card variant="default" padding="sm" className="mt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor={`cand-date-${cand.draftId}`}
-                        className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400"
+                        className="text-[10px] font-extrabold uppercase tracking-wider text-muted"
                       >
                         Tanggal Trip {cand.sumber === 'rincian' ? '(Wajib cek)' : ''}
                       </label>
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
+                        <Chip
+                          variant="neutral"
+                          active={cand.tanggal === todayDateKey}
                           onClick={() =>
                             onUpdateCandidate(cand.draftId, (prev) => ({
                               ...prev,
                               tanggal: todayDateKey,
                             }))
                           }
-                          className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider transition ${
-                            cand.tanggal === todayDateKey
-                              ? 'bg-[#C6FF4A] text-[#111111]'
-                              : 'border border-white/15 bg-[#111111] text-zinc-300 hover:text-white'
-                          }`}
+                          className="min-h-[30px] px-2.5 py-1 text-[10px] uppercase tracking-wider"
                         >
                           Hari Ini
-                        </button>
-                        <button
-                          type="button"
+                        </Chip>
+                        <Chip
+                          variant="neutral"
                           data-testid={`btn-kemarin-${cardIdx}`}
+                          active={cand.tanggal === yesterdayDateKey}
                           onClick={() =>
                             onUpdateCandidate(cand.draftId, (prev) => ({
                               ...prev,
                               tanggal: yesterdayDateKey,
                             }))
                           }
-                          className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider transition ${
-                            cand.tanggal === yesterdayDateKey
-                              ? 'bg-[#C6FF4A] text-[#111111]'
-                              : 'border border-white/15 bg-[#111111] text-zinc-300 hover:text-white'
-                          }`}
+                          className="min-h-[30px] px-2.5 py-1 text-[10px] uppercase tracking-wider"
                         >
                           Kemarin
-                        </button>
+                        </Chip>
                       </div>
                     </div>
                     <input
@@ -361,14 +344,14 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                           tanggal: e.target.value || todayDateKey,
                         }))
                       }
-                      className="font-mono-num mt-2 min-h-[42px] w-full rounded-xl border border-white/10 bg-[#111111] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                      className="font-mono-num mt-2 min-h-[42px] w-full rounded-2xl border border-line bg-canvas px-3 py-2 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                     />
-                  </div>
+                  </Card>
 
                   {/* Resto & Order Number List */}
                   <div className="mt-3 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted">
                         Restoran &amp; Nomor Order
                       </span>
                       <button
@@ -380,7 +363,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                             orders: [...prev.orders, { noPesanan: '', resto: '' }],
                           }))
                         }
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C6FF4A] hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-accent hover:underline"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
                         <span>Tambah Resto</span>
@@ -404,7 +387,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                                 })
                               }
                               placeholder="#194"
-                              className="font-mono-num min-h-[42px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                              className="font-mono-num min-h-[42px] w-full rounded-2xl border border-line bg-card px-3 py-2 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                             />
                           </div>
                         )}
@@ -422,7 +405,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                               })
                             }
                             placeholder="Nama resto (boleh kosong jika ter-scroll)"
-                            className="min-h-[42px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-3 py-2 text-sm font-semibold text-white placeholder:text-zinc-500 focus:border-[#C6FF4A] focus:outline-none"
+                            className="min-h-[42px] w-full rounded-2xl border border-line bg-card px-3 py-2 text-sm font-semibold text-ink placeholder:text-muted focus:border-accent focus:outline-none"
                           />
                         </div>
                       </div>
@@ -435,7 +418,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                       <div>
                         <label
                           htmlFor={`cand-ongkir-${cand.draftId}`}
-                          className="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400"
+                          className="block text-[10px] font-extrabold uppercase tracking-wider text-muted"
                         >
                           Biaya Antar (Rp)
                         </label>
@@ -452,14 +435,14 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                               total: val + prev.tip,
                             }));
                           }}
-                          className="font-mono-num mt-1 min-h-[42px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                          className="font-mono-num mt-1 min-h-[42px] w-full rounded-2xl border border-line bg-card px-3 py-2 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </div>
                     ) : (
                       <div>
                         <label
                           htmlFor={`cand-total-${cand.draftId}`}
-                          className="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400"
+                          className="block text-[10px] font-extrabold uppercase tracking-wider text-muted"
                         >
                           Total (Rp)
                         </label>
@@ -476,7 +459,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                               biayaPengantaran: Math.max(0, val - prev.tip),
                             }));
                           }}
-                          className="font-mono-num mt-1 min-h-[42px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                          className="font-mono-num mt-1 min-h-[42px] w-full rounded-2xl border border-line bg-card px-3 py-2 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </div>
                     )}
@@ -484,7 +467,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                     <div>
                       <label
                         htmlFor={`cand-tip-${cand.draftId}`}
-                        className="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400"
+                        className="block text-[10px] font-extrabold uppercase tracking-wider text-muted"
                       >
                         Tip (Rp)
                       </label>
@@ -501,7 +484,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                             total: prev.biayaPengantaran + tipVal,
                           }));
                         }}
-                        className="font-mono-num mt-1 min-h-[42px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                        className="font-mono-num mt-1 min-h-[42px] w-full rounded-2xl border border-line bg-card px-3 py-2 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                       />
                     </div>
 
@@ -509,7 +492,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                       <div className="col-span-2 sm:col-span-1">
                         <label
                           htmlFor={`cand-poin-${cand.draftId}`}
-                          className="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400"
+                          className="block text-[10px] font-extrabold uppercase tracking-wider text-muted"
                         >
                           Poin Insentif
                         </label>
@@ -526,7 +509,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                               poin: Number.isFinite(num) ? num : 0,
                             }));
                           }}
-                          className="font-mono-num mt-1 min-h-[42px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-3 py-2 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                          className="font-mono-num mt-1 min-h-[42px] w-full rounded-2xl border border-line bg-card px-3 py-2 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </div>
                     )}
@@ -538,7 +521,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                       <div>
                         <label
                           htmlFor={`cand-diterima-${cand.draftId}`}
-                          className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400"
+                          className="block text-[10px] font-bold uppercase tracking-wider text-muted"
                         >
                           Diterima
                         </label>
@@ -553,13 +536,13 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                               jamDiterima: e.target.value,
                             }))
                           }
-                          className="font-mono-num mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-2.5 py-1.5 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                          className="font-mono-num mt-1 min-h-[40px] w-full rounded-2xl border border-line bg-card px-2.5 py-1.5 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </div>
                       <div>
                         <label
                           htmlFor={`cand-tiba-${cand.draftId}`}
-                          className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400"
+                          className="block text-[10px] font-bold uppercase tracking-wider text-muted"
                         >
                           Tiba
                         </label>
@@ -574,13 +557,13 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                               jamTiba: e.target.value,
                             }))
                           }
-                          className="font-mono-num mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-2.5 py-1.5 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                          className="font-mono-num mt-1 min-h-[40px] w-full rounded-2xl border border-line bg-card px-2.5 py-1.5 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </div>
                       <div>
                         <label
                           htmlFor={`cand-diambil-${cand.draftId}`}
-                          className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400"
+                          className="block text-[10px] font-bold uppercase tracking-wider text-muted"
                         >
                           Diambil
                         </label>
@@ -595,13 +578,13 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                               jamDiambil: e.target.value,
                             }))
                           }
-                          className="font-mono-num mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-2.5 py-1.5 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                          className="font-mono-num mt-1 min-h-[40px] w-full rounded-2xl border border-line bg-card px-2.5 py-1.5 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </div>
                       <div>
                         <label
                           htmlFor={`cand-selesai-${cand.draftId}`}
-                          className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400"
+                          className="block text-[10px] font-bold uppercase tracking-wider text-muted"
                         >
                           Selesai
                         </label>
@@ -616,7 +599,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                               jamSelesai: e.target.value,
                             }))
                           }
-                          className="font-mono-num mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-2.5 py-1.5 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                          className="font-mono-num mt-1 min-h-[40px] w-full rounded-2xl border border-line bg-card px-2.5 py-1.5 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </div>
                     </div>
@@ -624,7 +607,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                     <div className="mt-3">
                       <label
                         htmlFor={`cand-selesai-${cand.draftId}`}
-                        className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400"
+                        className="block text-[10px] font-bold uppercase tracking-wider text-muted"
                       >
                         Jam Selesai
                       </label>
@@ -639,14 +622,14 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                             jamSelesai: e.target.value,
                           }))
                         }
-                        className="font-mono-num mt-1 min-h-[40px] w-full max-w-[160px] rounded-xl border border-white/10 bg-[#1A1A1A] px-3 py-1.5 text-sm font-bold text-white focus:border-[#C6FF4A] focus:outline-none"
+                        className="font-mono-num mt-1 min-h-[40px] w-full max-w-[160px] rounded-2xl border border-line bg-card px-3 py-1.5 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                       />
                     </div>
                   )}
 
                   {/* Status Toggles (Gabungan & COD) */}
                   <div className="mt-3 flex flex-wrap items-center gap-4">
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-zinc-300">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
                       <input
                         type="checkbox"
                         checked={cand.gabungan}
@@ -656,12 +639,12 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                             gabungan: e.target.checked,
                           }))
                         }
-                        className="h-4 w-4 rounded accent-sky-400"
+                        className="h-4 w-4 rounded accent-accent"
                       />
                       <span>Pesanan Gabungan</span>
                     </label>
 
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-zinc-300">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
                       <input
                         type="checkbox"
                         checked={cand.cod}
@@ -671,7 +654,7 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                             cod: e.target.checked,
                           }))
                         }
-                        className="h-4 w-4 rounded accent-amber-400"
+                        className="h-4 w-4 rounded accent-accent"
                       />
                       <span>
                         Order COD
@@ -681,62 +664,54 @@ export const ScreenshotConfirmModal: React.FC<ScreenshotConfirmModalProps> = ({
                   </div>
 
                   {/* Live Calculated Summary Strip */}
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3 text-xs">
-                    <div className="font-mono-num font-bold text-white">
-                      Total: <span className="text-[#C6FF4A]">{formatRupiah(calc.total)}</span>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs">
+                    <div className="font-mono-num font-bold text-ink">
+                      Total: <span className="text-accent">{formatRupiah(calc.total)}</span>
                     </div>
-                    <div className="font-mono-num text-zinc-300">
+                    <div className="font-mono-num text-muted">
                       {durasi.total > 0 ? `${durasi.total} menit` : 'Belum ada durasi'}
                       {calc.rpPerJam > 0 ? ` · ${formatRupiah(calc.rpPerJam)}/jam` : ''}
                     </div>
                     <div>
                       {calc.label ? (
-                        <span
-                          className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-                            calc.label === 'EMAS'
-                              ? 'bg-[#C6FF4A] text-[#111111]'
-                              : calc.label === 'BAGUS'
-                              ? 'bg-sky-400 text-[#111111]'
-                              : 'bg-rose-500/20 text-rose-300'
-                          }`}
-                        >
-                          {calc.label}
-                        </span>
+                        <Badge variant={getRateBadgeVariant(calc.label)}>
+                          {getLabelDisplayName(calc.label)}
+                        </Badge>
                       ) : (
-                        <span className="text-[11px] font-semibold text-zinc-500">
+                        <span className="text-[11px] font-semibold text-muted">
                           belum ada durasi
                         </span>
                       )}
                     </div>
                   </div>
-                </div>
+                </Card>
               );
             })}
           </div>
 
           {/* Sticky Footer Actions */}
-          <div className="flex flex-col gap-2.5 border-t border-white/[0.08] bg-[#1A1A1A] px-5 py-4 pb-safe sm:flex-row sm:px-6">
-            <button
-              type="button"
+          <div className="flex flex-col gap-2.5 border-t border-line bg-card px-5 py-4 pb-safe sm:flex-row sm:px-6">
+            <Button
+              variant="primary"
+              size="lg"
               data-testid="confirm-save-all-btn"
               onClick={onSaveAll}
               disabled={state.candidates.filter((c) => c.included).length === 0}
-              className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C6FF4A] px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-[#111111] transition hover:brightness-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-1"
             >
               <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 Simpan Semua ({state.candidates.filter((c) => c.included).length})
               </span>
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
               data-testid="confirm-cancel-btn"
               onClick={onCancel}
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-white/15 bg-[#111111] px-5 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 transition hover:bg-white/10"
             >
-              <Sparkles className="hidden" aria-hidden="true" />
-              <span>Batal</span>
-            </button>
+              Batal
+            </Button>
           </div>
         </div>
       )}

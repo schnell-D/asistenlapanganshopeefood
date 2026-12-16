@@ -5,6 +5,8 @@ import type {
   BackupSummary,
   DailyFinance,
   DailyFinanceHistoryEntry,
+  ManualOnBidDayOverride,
+  OnBidSession,
   OrderLog,
   PersonalSpot,
   PopupEvaluationRecord,
@@ -15,6 +17,7 @@ import type {
 import { getWibDateKeyFromTimestamp } from './fieldLogic';
 import {
   DEFAULT_APP_SETTINGS,
+  migrateLegacyEvaluations,
   migrateLegacyOrders,
   migrateSavedSettings,
 } from './homeDashboardLogic';
@@ -40,6 +43,8 @@ export interface ParsedBackupBundle {
   finance: DailyFinance | null;
   financeHistory: DailyFinanceHistoryEntry[];
   modes: { rainMode: boolean; homeMode: boolean } | null;
+  onBidSessions: OnBidSession[];
+  manualOnBidOverrides: ManualOnBidDayOverride[];
   summary: BackupSummary;
 }
 
@@ -53,6 +58,8 @@ export interface MergeBackupResult {
   nextFinance: DailyFinance | null;
   nextFinanceHistory: DailyFinanceHistoryEntry[];
   nextModes: { rainMode: boolean; homeMode: boolean } | null;
+  nextOnBidSessions: OnBidSession[];
+  nextManualOnBidOverrides: ManualOnBidDayOverride[];
   addedTrips: number;
   skippedDuplicateTrips: number;
   addedEvals: number;
@@ -85,6 +92,8 @@ export function buildAppBackupPayload(params: {
   finance?: DailyFinance;
   financeHistory?: DailyFinanceHistoryEntry[];
   modes?: { rainMode: boolean; homeMode: boolean };
+  onBidSessions?: OnBidSession[];
+  manualOnBidOverrides?: ManualOnBidDayOverride[];
   exportedDateKey: string;
   now?: Date;
 }): AppBackupFile {
@@ -117,6 +126,8 @@ export function buildAppBackupPayload(params: {
       finance: params.finance,
       financeHistory: params.financeHistory ?? [],
       modes: params.modes,
+      onBidSessions: params.onBidSessions ?? [],
+      manualOnBidOverrides: params.manualOnBidOverrides ?? [],
     },
   };
 }
@@ -294,6 +305,8 @@ export function parseAndSummarizeBackup(
     incomingSettings = stripSensitiveSettings(migratedSettings);
   }
 
+  const migratedEvals = migrateLegacyEvaluations(popupEvaluations).evaluations;
+
   const personalSpots = Array.isArray(dataObj.personalSpots)
     ? (dataObj.personalSpots as PersonalSpot[])
     : [];
@@ -311,6 +324,25 @@ export function parseAndSummarizeBackup(
     dataObj.modes && typeof dataObj.modes === 'object'
       ? (dataObj.modes as { rainMode: boolean; homeMode: boolean })
       : null;
+  const onBidSessions = Array.isArray(dataObj.onBidSessions)
+    ? (dataObj.onBidSessions as OnBidSession[]).filter(
+        (s) =>
+          s &&
+          typeof s.id === 'string' &&
+          typeof s.dateKey === 'string' &&
+          typeof s.startedAt === 'number' &&
+          Number.isFinite(s.startedAt)
+      )
+    : [];
+  const manualOnBidOverrides = Array.isArray(dataObj.manualOnBidOverrides)
+    ? (dataObj.manualOnBidOverrides as ManualOnBidDayOverride[]).filter(
+        (o) =>
+          o &&
+          typeof o.dateKey === 'string' &&
+          typeof o.hours === 'number' &&
+          Number.isFinite(o.hours)
+      )
+    : [];
 
   const orderCount = normalizedTrips.reduce(
     (sum, t) => sum + Math.max(1, t.orders?.length ?? 1),
@@ -346,26 +378,30 @@ export function parseAndSummarizeBackup(
     data: {
       orders: rawOrders as OrderLog[],
       trips: rawTrips as StructuredOrderLog[],
-      popupEvaluations,
+      popupEvaluations: migratedEvals,
       settings: incomingSettings ?? stripSensitiveSettings(currentSettings),
       personalSpots,
       restoNotes,
       finance: finance ?? undefined,
       financeHistory,
       modes: modes ?? undefined,
+      onBidSessions,
+      manualOnBidOverrides,
     },
   };
 
   return {
     backup,
     normalizedTrips,
-    popupEvaluations,
+    popupEvaluations: migratedEvals,
     incomingSettings,
     personalSpots,
     restoNotes,
     finance,
     financeHistory,
     modes,
+    onBidSessions,
+    manualOnBidOverrides,
     summary,
   };
 }
@@ -380,6 +416,8 @@ export function mergeBackupData(params: {
     finance: DailyFinance;
     financeHistory: DailyFinanceHistoryEntry[];
     modes: { rainMode: boolean; homeMode: boolean };
+    onBidSessions?: OnBidSession[];
+    manualOnBidOverrides?: ManualOnBidDayOverride[];
   };
   incoming: ParsedBackupBundle;
   mode: RestoreMode;
@@ -415,6 +453,8 @@ export function mergeBackupData(params: {
       nextFinance: incoming.finance,
       nextFinanceHistory: [...incoming.financeHistory],
       nextModes: incoming.modes,
+      nextOnBidSessions: [...incoming.onBidSessions],
+      nextManualOnBidOverrides: [...incoming.manualOnBidOverrides],
       addedTrips: incoming.normalizedTrips.length,
       skippedDuplicateTrips: 0,
       addedEvals: incoming.popupEvaluations.length,
@@ -480,6 +520,24 @@ export function mergeBackupData(params: {
   }
   mergedHist.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
 
+  const mergedSessions = [...(current.onBidSessions ?? [])];
+  for (const s of incoming.onBidSessions) {
+    const exists = mergedSessions.some(
+      (x) =>
+        x.id === s.id ||
+        (x.dateKey === s.dateKey && x.startedAt === s.startedAt)
+    );
+    if (!exists) mergedSessions.push(s);
+  }
+  mergedSessions.sort((a, b) => b.startedAt - a.startedAt);
+
+  const mergedOverrides = [...(current.manualOnBidOverrides ?? [])];
+  for (const ov of incoming.manualOnBidOverrides) {
+    if (!mergedOverrides.some((x) => x.dateKey === ov.dateKey)) {
+      mergedOverrides.push(ov);
+    }
+  }
+
   return {
     mode,
     nextOrders: mergedTrips,
@@ -490,6 +548,8 @@ export function mergeBackupData(params: {
     nextFinance: null,
     nextFinanceHistory: mergedHist.slice(0, 30),
     nextModes: null,
+    nextOnBidSessions: mergedSessions,
+    nextManualOnBidOverrides: mergedOverrides,
     addedTrips,
     skippedDuplicateTrips,
     addedEvals,

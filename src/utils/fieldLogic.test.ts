@@ -159,7 +159,7 @@ test('Maps URLs, Rupiah formatting, and CSV export format cleanly', () => {
         durasi: { menujuResto: 5, tunggu: 7, antar: 18, total: 30 },
         durasiMenit: 30,
         rpPerJam: 36000,
-        label: 'EMAS',
+        label: 'CUAN',
         sumber: 'rincian',
         lengkap: true,
       },
@@ -174,7 +174,7 @@ test('Maps URLs, Rupiah formatting, and CSV export format cleanly', () => {
         restos: ['Mie Gacoan'],
         tarif: 18000,
         tip: 0,
-        label: 'EMAS',
+        label: 'CUAN',
         estimasiMenit: 25,
         rpPerJam: 43200,
         mode: 'baru',
@@ -202,5 +202,7 @@ test('Maps URLs, Rupiah formatting, and CSV export format cleanly', () => {
   assert.ok(csv.includes('Tanggal,Jam Diterima,Jam Tiba,Jam Diambil,Jam Selesai'));
   assert.ok(csv.includes('Tanggal,Jam,Mode,Resto'));
   assert.ok(csv.includes('Mie Gacoan'));
+  assert.ok(csv.includes('STANDAR SNI')); // 43200/jam recalculated against default T=37769
+  assert.ok(csv.includes('SAMPAH!')); // 36000/jam recalculated against default T=37769
   assert.ok(csv.includes('91000'));
 });

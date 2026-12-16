@@ -3,7 +3,7 @@ export type DayType = 'Weekday' | 'Weekend';
 export type DatePhase = 'Tanggal Muda / Promo' | 'Tanggal Tua';
 export type ServiceType = 'Food' | 'SPX';
 export type SpotTag = 'Food Ramai' | 'SPX Cepat' | 'Parkir Aman' | 'Berteduh';
-export type OrderQualityLabel = 'EMAS' | 'BAGUS' | 'SAMPAH';
+export type OrderQualityLabel = 'CUAN' | 'STANDAR' | 'SAMPAH';
 export type TripSource = 'rincian' | 'riwayat';
 export type TabId =
   | 'beranda'
@@ -20,6 +20,16 @@ export interface AppSettings {
   fuelPricePerLiter: number;
   fuelKmPerLiter: number;
   dailyTarget: number;
+  // v1.6 Dynamic Target & On-Bid settings
+  monthlyNetTarget: number;
+  workDaysPerMonth: number;
+  dailyOnBidHours: number;
+  dailyFuelCost: number;
+  cuanFactor: number;
+  manualThresholdsEnabled: boolean;
+  manualStandarRpPerHour: number;
+  manualCuanRpPerHour: number;
+  // Legacy threshold mirrors kept synced with active target/manual bounds
   bagusRpPerHour: number;
   emasRpPerHour: number;
   incentivePerPoint: number;
@@ -29,6 +39,20 @@ export interface AppSettings {
   geminiApiKey?: string;
   geminiModel?: string;
   thresholdsV11Migrated?: boolean;
+  targetV16Migrated?: boolean;
+}
+
+export interface OnBidSession {
+  id: string;
+  dateKey: string; // YYYY-MM-DD (WIB workday start)
+  startedAt: number;
+  endedAt: number | null;
+}
+
+export interface ManualOnBidDayOverride {
+  dateKey: string; // YYYY-MM-DD
+  hours: number;
+  updatedAt: number;
 }
 
 export interface TripOrderItem {
@@ -273,6 +297,8 @@ export interface AppBackupDataPayload {
   finance?: DailyFinance;
   financeHistory?: DailyFinanceHistoryEntry[];
   modes?: { rainMode: boolean; homeMode: boolean };
+  onBidSessions?: OnBidSession[];
+  manualOnBidOverrides?: ManualOnBidDayOverride[];
 }
 
 export interface AppBackupFile {

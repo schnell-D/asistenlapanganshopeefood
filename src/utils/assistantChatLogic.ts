@@ -2,6 +2,8 @@ import type {
   AppSettings,
   ChatMessage,
   DailyFinance,
+  ManualOnBidDayOverride,
+  OnBidSession,
   OrderLog,
   PopupEvaluationRecord,
   SpotHotspotStatus,
@@ -12,7 +14,9 @@ import {
   resolveGeminiModel,
 } from './geminiScreenshotService';
 import { computeHomeDashboardStats, migrateLegacyOrders } from './homeDashboardLogic';
+import { getLabelDisplayName } from './labelConfig';
 import { computeFullStatistics } from './statisticsLogic';
+import { computeDailyPaceStats, computeTargetMetrics } from './targetAndOnBidLogic';
 
 export const QUICK_CHAT_QUESTIONS = [
   'Resto mana paling untung?',
@@ -58,9 +62,14 @@ export interface AssistantDataContext {
     hari: string;
   };
   pengaturan: {
-    dailyTarget: number;
-    bagusRpPerHour: number;
-    emasRpPerHour: number;
+    targetKotorHarian: number;
+    targetBersihHarian: number;
+    targetRpPerJamT: number;
+    batasStandar: number;
+    batasCuan: number;
+    jamOnBidTarget: number;
+    bensinPerHari: number;
+    modeBatasManual: boolean;
     fuelPricePerLiter: number;
     fuelKmPerLiter: number;
   };
@@ -70,9 +79,25 @@ export interface AssistantDataContext {
     jumlahTrip: number;
     jumlahOrder: number;
   };
+  paceHarian: {
+    pendapatanKotor: number;
+    sisaKeTargetKotor: number;
+    jamOnBidTerpakai: number;
+    sisaJamOnBid: number;
+    sumberOnBid: string;
+    rpPerJamOnBid: number;
+    statusPace: string;
+    butuhRpPerJamSisa: number | null;
+    perkiraanSisaOrder: number;
+    perkiraanBersihHariIni: number;
+  };
   statistik30Hari: {
     rpPerJamAktif: number;
     rpPerJamTermasukJeda: number;
+    rataRpPerJamOnBid: number;
+    orderPerJamOnBid: number;
+    persenWaktuKerjaVsOnBid: number;
+    kebutuhanOrderPerJam: number;
     totalPendapatan: number;
     jumlahTrip: number;
     jumlahOrder: number;
@@ -161,6 +186,8 @@ export function buildAssistantContext(params: {
   popupEvaluations: PopupEvaluationRecord[];
   finance: DailyFinance;
   settings: AppSettings;
+  onBidSessions?: OnBidSession[];
+  manualOnBidOverrides?: ManualOnBidDayOverride[];
   hotspots?: SpotHotspotStatus[];
   now?: Date;
 }): { context: AssistantDataContext; jsonText: string; estimatedTokens: number } {
@@ -168,6 +195,8 @@ export function buildAssistantContext(params: {
   const clock = getWibClockContext(now);
   const weekdayName = getIndonesianWeekdayWib(now);
   const todayDateKey = clock.dateKey;
+  const onBidSessions = params.onBidSessions ?? [];
+  const manualOnBidOverrides = params.manualOnBidOverrides ?? [];
 
   const { orders: structuredTrips } = migrateLegacyOrders(
     params.orders,
@@ -184,6 +213,17 @@ export function buildAssistantContext(params: {
     currentHourWib: clock.hour,
   });
 
+  const targetMetrics = computeTargetMetrics(params.settings);
+  const paceHarianStats = computeDailyPaceStats({
+    orders: structuredTrips,
+    finance: params.finance,
+    settings: params.settings,
+    onBidSessions,
+    manualOnBidOverrides,
+    todayDateKey,
+    nowMs: now.getTime(),
+  });
+
   const todayTrips = structuredTrips.filter((t) => t.tanggal === todayDateKey);
 
   // 2. 30-day statistics via existing computeFullStatistics('30d')
@@ -193,6 +233,8 @@ export function buildAssistantContext(params: {
     period: '30d',
     todayDateKey,
     settings: params.settings,
+    onBidSessions,
+    manualOnBidOverrides,
   });
 
   // Pick top profitable & bottom/slowest restos without duplicating
@@ -210,7 +252,7 @@ export function buildAssistantContext(params: {
       tripCount: r.tripCount,
       avgRpPerJam: r.avgRpPerJam,
       avgWaitMin: r.avgWaitMin,
-      dominantLabel: r.dominantLabel,
+      dominantLabel: getLabelDisplayName(r.dominantLabel),
       isSeringLama: r.isSeringLama,
     }));
 
@@ -245,7 +287,7 @@ export function buildAssistantContext(params: {
           durasi && typeof t.rpPerJam === 'number' && t.rpPerJam > 0
             ? Math.round(t.rpPerJam)
             : null,
-        label: t.label ?? null,
+        label: t.label ? getLabelDisplayName(t.label) : null,
         gabungan: Boolean(t.gabungan),
         cod: Boolean(t.cod),
       };
@@ -273,9 +315,14 @@ export function buildAssistantContext(params: {
         hari: weekdayName,
       },
       pengaturan: {
-        dailyTarget: params.settings.dailyTarget,
-        bagusRpPerHour: params.settings.bagusRpPerHour,
-        emasRpPerHour: params.settings.emasRpPerHour,
+        targetKotorHarian: targetMetrics.dailyGrossTarget,
+        targetBersihHarian: targetMetrics.dailyNetTarget,
+        targetRpPerJamT: targetMetrics.targetRpPerHour,
+        batasStandar: targetMetrics.standarThreshold,
+        batasCuan: targetMetrics.cuanThreshold,
+        jamOnBidTarget: params.settings.dailyOnBidHours,
+        bensinPerHari: params.settings.dailyFuelCost,
+        modeBatasManual: targetMetrics.isManualMode,
         fuelPricePerLiter: params.settings.fuelPricePerLiter,
         fuelKmPerLiter: params.settings.fuelKmPerLiter,
       },
@@ -285,9 +332,25 @@ export function buildAssistantContext(params: {
         jumlahTrip: todayTrips.length,
         jumlahOrder: todayDashboard.orderCount,
       },
+      paceHarian: {
+        pendapatanKotor: paceHarianStats.grossIncomeToday,
+        sisaKeTargetKotor: paceHarianStats.remainingToGrossTarget,
+        jamOnBidTerpakai: paceHarianStats.onBidHoursUsed,
+        sisaJamOnBid: paceHarianStats.remainingOnBidHours,
+        sumberOnBid: paceHarianStats.onBidSource,
+        rpPerJamOnBid: paceHarianStats.currentRpPerOnBidHour,
+        statusPace: paceHarianStats.paceStatus,
+        butuhRpPerJamSisa: paceHarianStats.requiredRpPerRemainingHour,
+        perkiraanSisaOrder: paceHarianStats.estimatedRemainingOrders,
+        perkiraanBersihHariIni: paceHarianStats.estimatedNetIncomeToday,
+      },
       statistik30Hari: {
         rpPerJamAktif: stats30d.summary.rpPerJamAktif,
         rpPerJamTermasukJeda: stats30d.summary.rpPerJamTermasukJeda,
+        rataRpPerJamOnBid: stats30d.onBidMetrics.avgRpPerJamOnBid,
+        orderPerJamOnBid: stats30d.onBidMetrics.ordersPerOnBidHour,
+        persenWaktuKerjaVsOnBid: stats30d.onBidMetrics.workingVsOnBidPercent,
+        kebutuhanOrderPerJam: stats30d.onBidMetrics.requiredOrdersPerHour,
         totalPendapatan: stats30d.summary.totalPendapatan,
         jumlahTrip: stats30d.summary.jumlahTrip,
         jumlahOrder: stats30d.summary.jumlahOrder,

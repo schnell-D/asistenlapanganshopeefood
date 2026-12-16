@@ -13,6 +13,17 @@ import type {
 import { getWibClockContext, getWibDateKeyFromTimestamp, getWibHourFromTimestamp } from './fieldLogic';
 import { findNearestBogorZoneName } from './heatmapLogic';
 import { DEFAULT_GEMINI_MODEL } from './geminiScreenshotService';
+import { normalizeQualityLabel } from './labelConfig';
+import {
+  classifyByRpPerHour,
+  computeTargetMetrics,
+  DEFAULT_CUAN_FACTOR,
+  DEFAULT_DAILY_FUEL_COST,
+  DEFAULT_DAILY_ON_BID_HOURS,
+  DEFAULT_MONTHLY_NET_TARGET,
+  DEFAULT_WORK_DAYS_PER_MONTH,
+  selectDailyGrossRevenue,
+} from './targetAndOnBidLogic';
 import {
   classifyTripLabel,
   computeTripDurationBreakdown,
@@ -21,12 +32,29 @@ import {
   summarizeTripRestos,
 } from './tripLogic';
 
+const INITIAL_TARGET_METRICS = computeTargetMetrics({
+  monthlyNetTarget: DEFAULT_MONTHLY_NET_TARGET,
+  workDaysPerMonth: DEFAULT_WORK_DAYS_PER_MONTH,
+  dailyOnBidHours: DEFAULT_DAILY_ON_BID_HOURS,
+  dailyFuelCost: DEFAULT_DAILY_FUEL_COST,
+  cuanFactor: DEFAULT_CUAN_FACTOR,
+  manualThresholdsEnabled: false,
+});
+
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   fuelPricePerLiter: 10000,
   fuelKmPerLiter: 40,
   dailyTarget: 500000,
-  bagusRpPerHour: 20000,
-  emasRpPerHour: 24000,
+  monthlyNetTarget: DEFAULT_MONTHLY_NET_TARGET,
+  workDaysPerMonth: DEFAULT_WORK_DAYS_PER_MONTH,
+  dailyOnBidHours: DEFAULT_DAILY_ON_BID_HOURS,
+  dailyFuelCost: DEFAULT_DAILY_FUEL_COST,
+  cuanFactor: DEFAULT_CUAN_FACTOR,
+  manualThresholdsEnabled: false,
+  manualStandarRpPerHour: INITIAL_TARGET_METRICS.targetRpPerHour, // 37769
+  manualCuanRpPerHour: INITIAL_TARGET_METRICS.cuanThreshold, // 47211
+  bagusRpPerHour: INITIAL_TARGET_METRICS.standarThreshold,
+  emasRpPerHour: INITIAL_TARGET_METRICS.cuanThreshold,
   incentivePerPoint: 0,
   defaultSingleDurationMin: 25,
   defaultGabunganDurationMin: 40,
@@ -34,35 +62,95 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   geminiApiKey: '',
   geminiModel: DEFAULT_GEMINI_MODEL,
   thresholdsV11Migrated: true,
+  targetV16Migrated: true,
 };
 
 export function sanitizeSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {
   if (!raw) return { ...DEFAULT_APP_SETTINGS };
-  const numOr = (val: unknown, fallback: number, min = 0) => {
+  const intOr = (val: unknown, fallback: number, min = 0) => {
     const n = typeof val === 'number' ? val : Number(val);
     return Number.isFinite(n) && n >= min ? Math.round(n) : fallback;
   };
-  const bagus = numOr(raw.bagusRpPerHour, DEFAULT_APP_SETTINGS.bagusRpPerHour, 0);
-  const emasRaw = numOr(raw.emasRpPerHour, DEFAULT_APP_SETTINGS.emasRpPerHour, 0);
+  const floatOr = (val: unknown, fallback: number, min = 0, decimals = 2) => {
+    const n = typeof val === 'number' ? val : Number(val);
+    if (!Number.isFinite(n) || n < min) return fallback;
+    const factor = 10 ** decimals;
+    return Math.round(n * factor) / factor;
+  };
+
+  const monthlyNetTarget = intOr(raw.monthlyNetTarget, DEFAULT_APP_SETTINGS.monthlyNetTarget, 0);
+  const workDaysPerMonth = Math.max(
+    1,
+    intOr(raw.workDaysPerMonth, DEFAULT_APP_SETTINGS.workDaysPerMonth, 1)
+  );
+  const dailyOnBidHours = floatOr(
+    raw.dailyOnBidHours,
+    DEFAULT_APP_SETTINGS.dailyOnBidHours,
+    0.5,
+    2
+  );
+  const dailyFuelCost = intOr(raw.dailyFuelCost, DEFAULT_APP_SETTINGS.dailyFuelCost, 0);
+  const cuanFactor = floatOr(raw.cuanFactor, DEFAULT_APP_SETTINGS.cuanFactor, 1, 2);
+
+  const autoMetrics = computeTargetMetrics({
+    monthlyNetTarget,
+    workDaysPerMonth,
+    dailyOnBidHours,
+    dailyFuelCost,
+    cuanFactor,
+    manualThresholdsEnabled: false,
+  });
+
+  const manualThresholdsEnabled = Boolean(raw.manualThresholdsEnabled);
+  const manualStandarRpPerHour = intOr(
+    raw.manualStandarRpPerHour ?? raw.bagusRpPerHour,
+    autoMetrics.targetRpPerHour,
+    0
+  );
+  const manualCuanRaw = intOr(
+    raw.manualCuanRpPerHour ?? raw.emasRpPerHour,
+    autoMetrics.cuanThreshold,
+    0
+  );
+  const manualCuanRpPerHour = Math.max(manualStandarRpPerHour, manualCuanRaw);
+
+  const activeMetrics = computeTargetMetrics({
+    monthlyNetTarget,
+    workDaysPerMonth,
+    dailyOnBidHours,
+    dailyFuelCost,
+    cuanFactor,
+    manualThresholdsEnabled,
+    manualStandarRpPerHour,
+    manualCuanRpPerHour,
+  });
 
   return {
-    fuelPricePerLiter: numOr(raw.fuelPricePerLiter, DEFAULT_APP_SETTINGS.fuelPricePerLiter, 1000),
-    fuelKmPerLiter: Math.max(1, numOr(raw.fuelKmPerLiter, DEFAULT_APP_SETTINGS.fuelKmPerLiter, 1)),
-    dailyTarget: Math.max(10000, numOr(raw.dailyTarget, DEFAULT_APP_SETTINGS.dailyTarget, 10000)),
-    bagusRpPerHour: bagus,
-    emasRpPerHour: Math.max(bagus, emasRaw),
-    incentivePerPoint: numOr(raw.incentivePerPoint, DEFAULT_APP_SETTINGS.incentivePerPoint, 0),
+    fuelPricePerLiter: intOr(raw.fuelPricePerLiter, DEFAULT_APP_SETTINGS.fuelPricePerLiter, 1000),
+    fuelKmPerLiter: Math.max(1, intOr(raw.fuelKmPerLiter, DEFAULT_APP_SETTINGS.fuelKmPerLiter, 1)),
+    dailyTarget: Math.max(10000, intOr(raw.dailyTarget, DEFAULT_APP_SETTINGS.dailyTarget, 10000)),
+    monthlyNetTarget,
+    workDaysPerMonth,
+    dailyOnBidHours,
+    dailyFuelCost,
+    cuanFactor,
+    manualThresholdsEnabled,
+    manualStandarRpPerHour,
+    manualCuanRpPerHour,
+    bagusRpPerHour: activeMetrics.standarThreshold,
+    emasRpPerHour: activeMetrics.cuanThreshold,
+    incentivePerPoint: intOr(raw.incentivePerPoint, DEFAULT_APP_SETTINGS.incentivePerPoint, 0),
     defaultSingleDurationMin: Math.max(
       1,
-      numOr(raw.defaultSingleDurationMin, DEFAULT_APP_SETTINGS.defaultSingleDurationMin, 1)
+      intOr(raw.defaultSingleDurationMin, DEFAULT_APP_SETTINGS.defaultSingleDurationMin, 1)
     ),
     defaultGabunganDurationMin: Math.max(
       1,
-      numOr(raw.defaultGabunganDurationMin, DEFAULT_APP_SETTINGS.defaultGabunganDurationMin, 1)
+      intOr(raw.defaultGabunganDurationMin, DEFAULT_APP_SETTINGS.defaultGabunganDurationMin, 1)
     ),
     defaultAddonDurationMin: Math.max(
       1,
-      numOr(raw.defaultAddonDurationMin, DEFAULT_APP_SETTINGS.defaultAddonDurationMin, 1)
+      intOr(raw.defaultAddonDurationMin, DEFAULT_APP_SETTINGS.defaultAddonDurationMin, 1)
     ),
     geminiApiKey: typeof raw.geminiApiKey === 'string' ? raw.geminiApiKey.trim() : '',
     geminiModel:
@@ -70,6 +158,7 @@ export function sanitizeSettings(raw: Partial<AppSettings> | null | undefined): 
         ? raw.geminiModel.trim()
         : DEFAULT_GEMINI_MODEL,
     thresholdsV11Migrated: raw.thresholdsV11Migrated ?? true,
+    targetV16Migrated: raw.targetV16Migrated ?? true,
   };
 }
 
@@ -84,18 +173,45 @@ export function migrateSavedSettings(raw: Partial<AppSettings> | null | undefine
   let migrated = false;
   const patched: Partial<AppSettings> = { ...raw };
 
-  // Automatic migration for legacy v1.0 users still holding old 25000 / 35000 defaults
-  if (
-    raw.thresholdsV11Migrated !== true &&
-    raw.bagusRpPerHour === 25000 &&
-    raw.emasRpPerHour === 35000
-  ) {
-    patched.bagusRpPerHour = DEFAULT_APP_SETTINGS.bagusRpPerHour; // 20000
-    patched.emasRpPerHour = DEFAULT_APP_SETTINGS.emasRpPerHour; // 24000
+  if (raw.thresholdsV11Migrated !== true) {
     patched.thresholdsV11Migrated = true;
     migrated = true;
-  } else if (raw.thresholdsV11Migrated !== true) {
-    patched.thresholdsV11Migrated = true;
+  }
+
+  // v1.6 migration: upgrade to target-based system unless manual mode was already explicitly configured
+  if (raw.targetV16Migrated !== true) {
+    patched.monthlyNetTarget =
+      typeof raw.monthlyNetTarget === 'number'
+        ? raw.monthlyNetTarget
+        : DEFAULT_APP_SETTINGS.monthlyNetTarget;
+    patched.workDaysPerMonth =
+      typeof raw.workDaysPerMonth === 'number'
+        ? raw.workDaysPerMonth
+        : DEFAULT_APP_SETTINGS.workDaysPerMonth;
+    patched.dailyOnBidHours =
+      typeof raw.dailyOnBidHours === 'number'
+        ? raw.dailyOnBidHours
+        : DEFAULT_APP_SETTINGS.dailyOnBidHours;
+    patched.dailyFuelCost =
+      typeof raw.dailyFuelCost === 'number'
+        ? raw.dailyFuelCost
+        : DEFAULT_APP_SETTINGS.dailyFuelCost;
+    patched.cuanFactor =
+      typeof raw.cuanFactor === 'number'
+        ? raw.cuanFactor
+        : DEFAULT_APP_SETTINGS.cuanFactor;
+
+    // Legacy 20000/24000 (or 25000/35000) values are NOT used unless manual mode is explicitly active
+    patched.manualThresholdsEnabled = Boolean(raw.manualThresholdsEnabled);
+    patched.manualStandarRpPerHour =
+      typeof raw.manualStandarRpPerHour === 'number'
+        ? raw.manualStandarRpPerHour
+        : DEFAULT_APP_SETTINGS.manualStandarRpPerHour;
+    patched.manualCuanRpPerHour =
+      typeof raw.manualCuanRpPerHour === 'number'
+        ? raw.manualCuanRpPerHour
+        : DEFAULT_APP_SETTINGS.manualCuanRpPerHour;
+    patched.targetV16Migrated = true;
     migrated = true;
   }
 
@@ -107,11 +223,9 @@ export function migrateSavedSettings(raw: Partial<AppSettings> | null | undefine
 
 export function classifyOrderLabel(
   rpPerHour: number,
-  settings: Pick<AppSettings, 'bagusRpPerHour' | 'emasRpPerHour'>
+  settings: Partial<AppSettings> = DEFAULT_APP_SETTINGS
 ): OrderQualityLabel {
-  if (rpPerHour >= settings.emasRpPerHour) return 'EMAS';
-  if (rpPerHour >= settings.bagusRpPerHour) return 'BAGUS';
-  return 'SAMPAH';
+  return classifyByRpPerHour(rpPerHour, settings);
 }
 
 export function calculateOrderMetrics(
@@ -120,7 +234,7 @@ export function calculateOrderMetrics(
     poin: number;
     durasiMenit: number;
   },
-  settings: Pick<AppSettings, 'bagusRpPerHour' | 'emasRpPerHour' | 'incentivePerPoint'>
+  settings: Partial<AppSettings> & Pick<AppSettings, 'incentivePerPoint'> = DEFAULT_APP_SETTINGS
 ): {
   durasiMenit: number;
   rpPerJam: number;
@@ -246,8 +360,8 @@ export function createStructuredOrder(
   };
 }
 
-function isValidQualityLabel(value: unknown): value is OrderQualityLabel {
-  return value === 'EMAS' || value === 'BAGUS' || value === 'SAMPAH';
+function isCurrentQualityCode(value: unknown): value is OrderQualityLabel {
+  return value === 'CUAN' || value === 'STANDAR' || value === 'SAMPAH';
 }
 
 export function migrateLegacyOrders(
@@ -262,7 +376,7 @@ export function migrateLegacyOrders(
       migrated = true;
       continue;
     }
-    const raw = item as Partial<OrderLog>;
+    const raw = item as Partial<OrderLog> & { label?: unknown };
     const service: ServiceType = raw.service === 'SPX' ? 'SPX' : 'Food';
     const timestamp =
       typeof raw.timestamp === 'number' && Number.isFinite(raw.timestamp)
@@ -305,7 +419,7 @@ export function migrateLegacyOrders(
       !hasDurasiObj ||
       (raw.sumber !== 'rincian' && raw.sumber !== 'riwayat') ||
       typeof raw.lengkap !== 'boolean' ||
-      (raw.label !== null && !isValidQualityLabel(raw.label));
+      (raw.label !== null && !isCurrentQualityCode(raw.label));
 
     if (needsMigration) {
       migrated = true;
@@ -404,11 +518,13 @@ export function migrateLegacyOrders(
         : Math.round(((total + poinBonus) / durasiTotal) * 60)
       : 0;
 
+    // Recalculate dynamically from rpPerJam + current settings when lengkap; normalize legacy label if fallback needed
+    const normalizedOldLabel = normalizeQualityLabel(raw.label);
     const label = !lengkap
       ? null
-      : isValidQualityLabel(raw.label)
-      ? raw.label
-      : classifyTripLabel(rpPerJam, durasiTotal, sumber, settings);
+      : rpPerJam > 0
+      ? classifyTripLabel(rpPerJam, durasiTotal, sumber, settings)
+      : normalizedOldLabel ?? classifyTripLabel(rpPerJam, durasiTotal, sumber, settings);
 
     normalized.push({
       id: typeof raw.id === 'string' && raw.id ? raw.id : `${timestamp}-${normalized.length}`,
@@ -450,6 +566,29 @@ export function migrateLegacyOrders(
   return { orders: normalized, migrated };
 }
 
+export function migrateLegacyEvaluations(
+  rawEvaluations: unknown[]
+): { evaluations: PopupEvaluationRecord[]; migrated: boolean } {
+  let migrated = false;
+  const list: PopupEvaluationRecord[] = [];
+  for (const item of rawEvaluations) {
+    if (!item || typeof item !== 'object') {
+      migrated = true;
+      continue;
+    }
+    const raw = item as Partial<PopupEvaluationRecord> & { label?: unknown };
+    const normalizedLabel = normalizeQualityLabel(raw.label);
+    if (normalizedLabel === null || raw.label !== normalizedLabel) {
+      migrated = true;
+    }
+    list.push({
+      ...(raw as PopupEvaluationRecord),
+      label: normalizedLabel ?? 'SAMPAH',
+    });
+  }
+  return { evaluations: list, migrated };
+}
+
 export interface HourlyIncomePoint {
   hour: number;
   label: string;
@@ -466,8 +605,8 @@ export interface HomeDashboardStats {
   progressPercent: number;
   hourlySeries: HourlyIncomePoint[];
   stats: {
-    emas: number;
-    bagus: number;
+    cuan: number;
+    standar: number;
     diterima: number;
     order: number;
   };
@@ -523,25 +662,30 @@ export function computeHomeDashboardStats(params: {
     hourCounts[hour] += indOrders;
   }
 
-  // Tahap 3: Beranda stat row reflects today's popup order evaluations
+  // Recalculate today's popup evaluation labels dynamically from stored rpPerJam & current settings
   const todayEvals = popupEvaluations.filter((ev) => ev.tanggal === todayDateKey);
-  let evalEmas = 0;
-  let evalBagus = 0;
+  let evalCuan = 0;
+  let evalStandar = 0;
   let evalDiterima = 0;
   for (const ev of todayEvals) {
-    if (ev.label === 'EMAS') evalEmas += 1;
-    else if (ev.label === 'BAGUS') evalBagus += 1;
+    const dynamicLabel =
+      typeof ev.rpPerJam === 'number' && Number.isFinite(ev.rpPerJam)
+        ? classifyByRpPerHour(ev.rpPerJam, settings)
+        : normalizeQualityLabel(ev.label) ?? 'SAMPAH';
+    if (dynamicLabel === 'CUAN') evalCuan += 1;
+    else if (dynamicLabel === 'STANDAR') evalStandar += 1;
     if (ev.keputusan === 'AMBIL') evalDiterima += 1;
   }
 
+  // Single unified finance selector for today's gross revenue
+  const todayIncomeRp = selectDailyGrossRevenue({
+    orders,
+    finance,
+    settings,
+    targetDateKey: todayDateKey,
+  });
   const grossFinanceRp = Math.max(0, finance.grossIncome);
-  const todayIncomeRp =
-    tripsRevenueRp > 0
-      ? Math.max(tripsRevenueRp, grossFinanceRp)
-      : grossFinanceRp;
 
-  // If today's income comes from finance.grossIncome while trips have Rp0,
-  // distribute cleanly across logged trip hours (or anchor on currentHourWib).
   if (tripsRevenueRp === 0 && grossFinanceRp > 0) {
     if (todayTrips.length > 0) {
       const perTripShare = Math.round(grossFinanceRp / todayTrips.length);
@@ -562,7 +706,6 @@ export function computeHomeDashboardStats(params: {
     }
   }
 
-  // Clean display window for today's hourly line chart (06:00..22:00 expanded if activity outside window)
   let minHour = 6;
   let maxHour = 22;
   for (let h = 0; h < 24; h++) {
@@ -585,7 +728,8 @@ export function computeHomeDashboardStats(params: {
     });
   }
 
-  const targetRp = Math.max(1, settings.dailyTarget || finance.dailyTarget || 500000);
+  const targetMetrics = computeTargetMetrics(settings);
+  const targetRp = Math.max(1, targetMetrics.dailyGrossTarget || settings.dailyTarget || 188846);
   const remainingRp = Math.max(0, targetRp - todayIncomeRp);
   const progressPercent = Math.max(
     0,
@@ -600,8 +744,8 @@ export function computeHomeDashboardStats(params: {
     progressPercent,
     hourlySeries,
     stats: {
-      emas: evalEmas,
-      bagus: evalBagus,
+      cuan: evalCuan,
+      standar: evalStandar,
       diterima: evalDiterima,
       order: todayEvals.length,
     },

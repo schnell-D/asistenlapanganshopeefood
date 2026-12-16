@@ -1,6 +1,7 @@
 import React, { useId, useMemo, useState } from 'react';
 import * as d3 from 'd3';
 import { Eye, TrendingUp } from 'lucide-react';
+import { THEME_COLORS } from '../theme/tokens';
 import type { DailyFinance, DailyFinanceHistoryEntry } from '../types/field';
 import { formatRupiah } from '../utils/fieldLogic';
 import {
@@ -10,6 +11,10 @@ import {
   type SevenDayPoint,
   type WeeklyChartMetric,
 } from '../utils/weeklyTrendLogic';
+import { Button } from './ui/Button';
+import { Card } from './ui/Card';
+import { Chip } from './ui/Chip';
+import { SectionHeader } from './ui/SectionHeader';
 
 interface WeeklyIncomeChartCardProps {
   todayDateKey: string;
@@ -43,7 +48,6 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
     if (currentFinance.grossIncome > 0 || currentFinance.fuelCost > 0) {
       return currentFinance;
     }
-    // In preview mode when today has no entries yet, show a realistic today value without mutating storage
     return {
       ...currentFinance,
       grossIncome: 185000,
@@ -153,32 +157,25 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
     trend.daysWithData > 0 ? Math.round(totalShown7Days / trend.daysWithData) : 0;
 
   return (
-    <section
+    <Card
+      as="section"
       aria-labelledby="weekly-trend-heading"
-      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900 sm:p-5"
+      padding="md"
     >
       {/* Header & Metric Toggle */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <TrendingUp className="h-5 w-5 text-[#EE4D2D]" aria-hidden="true" />
-            <h2
-              id="weekly-trend-heading"
-              className="text-base font-bold text-slate-900 dark:text-zinc-50"
-            >
-              Tren Pendapatan 7 Hari Terakhir
-            </h2>
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-            Pantau konsistensi cuan harian dan pencapaian target selama sepekan.
-          </p>
-        </div>
+        <SectionHeader
+          headingId="weekly-trend-heading"
+          title="Tren Pendapatan 7 Hari Terakhir"
+          subtitle="Pantau konsistensi cuan harian dan pencapaian target selama sepekan."
+          icon={<TrendingUp className="h-5 w-5" />}
+        />
 
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
             aria-label="Pilih metrik grafik mingguan"
-            className="inline-flex rounded-xl bg-slate-100 p-1 dark:bg-zinc-800"
+            className="flex items-center gap-1.5"
           >
             {(
               [
@@ -186,40 +183,32 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
                 { id: 'gross', label: 'Pendapatan Kotor' },
               ] as const
             ).map((opt) => (
-              <button
+              <Chip
                 key={opt.id}
-                type="button"
+                variant="neutral"
+                active={metric === opt.id}
                 onClick={() => setMetric(opt.id)}
-                aria-pressed={metric === opt.id}
-                className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-all whitespace-nowrap ${
-                  metric === opt.id
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-950 dark:text-zinc-50'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                }`}
               >
                 {opt.label}
-              </button>
+              </Chip>
             ))}
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setShowPreview((v) => !v)}
             aria-pressed={showPreview}
-            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-              showPreview
-                ? 'border-[#EE4D2D]/50 bg-[#EE4D2D]/10 text-[#EE4D2D] dark:border-[#FF7A59]/50 dark:text-[#FF7A59]'
-                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
-            }`}
+            className={showPreview ? 'border-accent/70 text-accent' : ''}
           >
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{showPreview ? 'Tutup Contoh' : 'Pratinjau Contoh'}</span>
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* D3 Responsive Line + Bar Chart */}
-      <div className="mt-4 overflow-hidden rounded-xl bg-slate-50/90 p-2 dark:bg-zinc-950/90 sm:p-3">
+      <Card variant="inset" padding="sm" className="mt-4 overflow-hidden">
         <svg
           data-testid="weekly-income-svg"
           viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
@@ -229,13 +218,12 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
         >
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#EE4D2D" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#EE4D2D" stopOpacity="0.02" />
+              <stop offset="0%" stopColor={THEME_COLORS.lime} stopOpacity="0.24" />
+              <stop offset="100%" stopColor={THEME_COLORS.lime} stopOpacity="0.01" />
             </linearGradient>
           </defs>
 
           <g transform={`translate(${MARGIN.left}, ${MARGIN.top})`}>
-            {/* Horizontal Gridlines & Y-Axis Ticks */}
             {chartGeometry.yTicks.map((tickVal) => {
               const y = chartGeometry.yScale(tickVal);
               const isZero = tickVal === 0;
@@ -248,17 +236,13 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
                     y2={0}
                     strokeWidth={isZero ? 1.2 : 1}
                     strokeDasharray={isZero ? undefined : '3 4'}
-                    className={
-                      isZero
-                        ? 'stroke-slate-300 dark:stroke-zinc-700'
-                        : 'stroke-slate-200 dark:stroke-zinc-800'
-                    }
+                    stroke={isZero ? THEME_COLORS.border : THEME_COLORS.card2}
                   />
                   <text
                     x={-8}
                     y={3.5}
                     textAnchor="end"
-                    className="font-mono-num fill-slate-500 text-[10px] font-medium dark:fill-zinc-400"
+                    className="font-mono-num fill-muted text-[10px] font-medium"
                   >
                     {formatShortRupiahAxis(tickVal)}
                   </text>
@@ -266,38 +250,39 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
               );
             })}
 
-            {/* Daily Target Reference Line (Net Profit view) */}
             {chartGeometry.targetY !== null && (
               <line
                 x1={0}
                 x2={INNER_WIDTH}
                 y1={chartGeometry.targetY}
                 y2={chartGeometry.targetY}
-                stroke="#10B981"
+                stroke={THEME_COLORS.amber}
                 strokeWidth={1.5}
                 strokeDasharray="5 4"
-                strokeOpacity={0.9}
+                strokeOpacity={0.85}
                 pointerEvents="none"
               />
             )}
 
-            {/* D3 Smooth Trend Area */}
             <path
               d={chartGeometry.areaPath}
               fill={`url(#${gradientId})`}
               pointerEvents="none"
             />
 
-            {/* Vertical Bars per Day */}
             {chartGeometry.bars.map(({ point, value, bandX, bandW, barY, barHeight }) => {
               const isSelected = selectedPoint?.dateKey === point.dateKey;
-              let barClass = 'fill-slate-300/80 dark:fill-zinc-700/80';
+              let barFill: string = THEME_COLORS.card2;
+              let barOpacity = 0.85;
               if (value < 0) {
-                barClass = 'fill-red-400/75 dark:fill-red-500/70';
+                barFill = THEME_COLORS.danger;
+                barOpacity = 0.75;
               } else if (point.isToday) {
-                barClass = 'fill-[#EE4D2D]/85 dark:fill-[#FF7A59]/85';
+                barFill = THEME_COLORS.lime;
+                barOpacity = 0.9;
               } else if (metric === 'net' && point.metTarget) {
-                barClass = 'fill-emerald-500/75 dark:fill-emerald-500/70';
+                barFill = THEME_COLORS.lime;
+                barOpacity = 0.5;
               }
 
               return (
@@ -309,7 +294,8 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
                       width={bandW + 10}
                       height={INNER_HEIGHT}
                       rx={6}
-                      className="fill-slate-200/50 dark:fill-zinc-800/55"
+                      fill={THEME_COLORS.card2}
+                      fillOpacity={0.65}
                     />
                   )}
                   <rect
@@ -318,25 +304,24 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
                     width={bandW}
                     height={barHeight}
                     rx={5}
-                    className={`${barClass} transition-all duration-200`}
+                    fill={barFill}
+                    fillOpacity={barOpacity}
+                    className="transition-all duration-200"
                   />
                 </g>
               );
             })}
 
-            {/* D3 Smooth Trend Line */}
             <path
               d={chartGeometry.linePath}
               fill="none"
-              stroke="#EE4D2D"
+              stroke={THEME_COLORS.lime}
               strokeWidth={2.4}
               strokeLinecap="round"
               strokeLinejoin="round"
               pointerEvents="none"
-              className="dark:stroke-[#FF7A59]"
             />
 
-            {/* Interactive Day Column Hit Areas, Data Markers & X-Axis Labels */}
             {chartGeometry.bars.map(({ point, value, bandX, bandW, cx, cy }) => {
               const isSelected = selectedPoint?.dateKey === point.dateKey;
               return (
@@ -356,7 +341,6 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
                   } ${formatRupiah(value)}`}
                   className="cursor-pointer outline-none focus:outline-none"
                 >
-                  {/* Full-height invisible hit target for easy thumb selection */}
                   <rect
                     x={bandX - 4}
                     y={0}
@@ -371,7 +355,7 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
                       cy={cy}
                       r={8}
                       fill="none"
-                      stroke="#EE4D2D"
+                      stroke={THEME_COLORS.lime}
                       strokeWidth={1.6}
                       strokeOpacity={0.6}
                       pointerEvents="none"
@@ -384,25 +368,22 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
                     r={isSelected ? 4.8 : 3.5}
                     fill={
                       value < 0
-                        ? '#EF4444'
+                        ? THEME_COLORS.danger
                         : point.isToday
-                        ? '#EE4D2D'
-                        : '#FFFFFF'
+                        ? THEME_COLORS.lime
+                        : THEME_COLORS.bg
                     }
-                    stroke={value < 0 ? '#FFFFFF' : '#EE4D2D'}
+                    stroke={value < 0 ? THEME_COLORS.text : THEME_COLORS.lime}
                     strokeWidth={2}
                     pointerEvents="none"
                   />
 
-                  {/* Day Label */}
                   <text
                     x={cx}
                     y={INNER_HEIGHT + 16}
                     textAnchor="middle"
                     className={`text-[10.5px] font-semibold ${
-                      isSelected || point.isToday
-                        ? 'fill-[#EE4D2D] dark:fill-[#FF7A59]'
-                        : 'fill-slate-600 dark:fill-zinc-300'
+                      isSelected || point.isToday ? 'fill-accent' : 'fill-muted'
                     }`}
                   >
                     {point.shortDay}
@@ -411,7 +392,7 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
                     x={cx}
                     y={INNER_HEIGHT + 29}
                     textAnchor="middle"
-                    className="font-mono-num fill-slate-400 text-[9px] font-medium dark:fill-zinc-500"
+                    className="font-mono-num fill-muted text-[9px] font-medium"
                   >
                     {point.shortDate}
                   </text>
@@ -422,21 +403,21 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
         </svg>
 
         {/* Chart Legend */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 px-2 pt-2 text-[11px] font-medium text-slate-500 dark:border-zinc-800 dark:text-zinc-400">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line px-2 pt-2 text-[11px] font-medium text-muted">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#EE4D2D]" aria-hidden="true" />
+              <span className="inline-block h-2.5 w-2.5 rounded-xs bg-accent" aria-hidden="true" />
               <span>Hari Ini</span>
             </span>
             {metric === 'net' && (
               <>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-2.5 rounded-xs bg-emerald-500/80" aria-hidden="true" />
+                  <span className="inline-block h-2.5 w-2.5 rounded-xs bg-accent/50" aria-hidden="true" />
                   <span>Tembus Target</span>
                 </span>
                 {currentFinance.dailyTarget > 0 && (
-                  <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-                    <span className="inline-block w-4 border-t-2 border-dashed border-emerald-500" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-warn">
+                    <span className="inline-block w-4 border-t-2 border-dashed border-warn" aria-hidden="true" />
                     <span className="font-mono-num">
                       Target {formatShortRupiahAxis(currentFinance.dailyTarget)}
                     </span>
@@ -452,32 +433,30 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
         {selectedPoint && (
           <div
             data-testid="weekly-selected-day-detail"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 px-2 pt-2.5 text-xs dark:border-zinc-800"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line px-2 pt-2.5 text-xs"
           >
-            <span className="font-bold text-slate-900 dark:text-zinc-100">
+            <span className="font-bold text-ink">
               {selectedPoint.fullLabel}
               {selectedPoint.isToday ? ' (Hari Ini)' : ''}
               {showPreview ? ' · Contoh' : ''}
             </span>
-            <div className="font-mono-num flex flex-wrap items-center gap-3 text-slate-600 dark:text-zinc-300">
+            <div className="font-mono-num flex flex-wrap items-center gap-3 text-muted">
               <span>
-                Kotor: <strong className="text-slate-900 dark:text-zinc-100">{formatRupiah(selectedPoint.grossIncome)}</strong>
+                Kotor: <strong className="text-ink">{formatRupiah(selectedPoint.grossIncome)}</strong>
               </span>
               {selectedPoint.yesterdayIncentive > 0 && (
                 <span>
-                  Insentif: <strong className="text-emerald-700 dark:text-emerald-400">+{formatRupiah(selectedPoint.yesterdayIncentive)}</strong>
+                  Insentif: <strong className="text-accent">+{formatRupiah(selectedPoint.yesterdayIncentive)}</strong>
                 </span>
               )}
               <span>
-                Keluar: <strong className="text-slate-900 dark:text-zinc-100">{formatRupiah(selectedPoint.totalExpenses)}</strong>
+                Keluar: <strong className="text-ink">{formatRupiah(selectedPoint.totalExpenses)}</strong>
               </span>
               <span>
                 Bersih:{' '}
                 <strong
                   className={
-                    selectedPoint.netProfit < 0
-                      ? 'text-red-600 dark:text-red-400'
-                      : 'text-[#EE4D2D] dark:text-[#FF7A59]'
+                    selectedPoint.netProfit < 0 ? 'text-danger' : 'text-accent'
                   }
                 >
                   {formatRupiah(selectedPoint.netProfit)}
@@ -486,66 +465,65 @@ export const WeeklyIncomeChartCard: React.FC<WeeklyIncomeChartCardProps> = ({
             </div>
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Empty history hint */}
       {!showPreview && trend.daysWithData === 0 && (
-        <p className="mt-3 text-xs text-slate-500 dark:text-zinc-400">
+        <p className="mt-3 text-xs text-muted">
           Isi Pendapatan Kotor &amp; pengeluaran di atas untuk merekam titik hari ini, atau klik{' '}
-          <strong className="text-slate-700 dark:text-zinc-200">Pratinjau Contoh</strong> untuk melihat simulasi grafik 7 hari.
+          <strong className="text-ink">Pratinjau Contoh</strong> untuk melihat simulasi grafik 7 hari.
         </p>
       )}
 
       {/* Weekly Summary Metrics */}
       <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <div className="rounded-xl bg-slate-100/80 p-3 dark:bg-zinc-800/60">
-          <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+        <Card variant="inset" padding="sm">
+          <dt className="text-[11px] font-medium text-muted">
             Total 7 Hari ({metric === 'net' ? 'Bersih' : 'Kotor'})
           </dt>
           <dd
             data-testid="weekly-total-value"
-            className="font-mono-num mt-1 text-base font-bold text-slate-900 dark:text-zinc-50"
+            className="font-mono-num mt-1 text-base font-bold text-ink"
           >
             {formatRupiah(totalShown7Days)}
           </dd>
-        </div>
+        </Card>
 
-        <div className="rounded-xl bg-slate-100/80 p-3 dark:bg-zinc-800/60">
-          <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+        <Card variant="inset" padding="sm">
+          <dt className="text-[11px] font-medium text-muted">
             Rata-rata / Hari Aktif
           </dt>
-          <dd className="font-mono-num mt-1 text-base font-bold text-slate-900 dark:text-zinc-50">
+          <dd className="font-mono-num mt-1 text-base font-bold text-ink">
             {formatRupiah(avgShownPerDay)}
           </dd>
-        </div>
+        </Card>
 
-        <div className="rounded-xl bg-slate-100/80 p-3 dark:bg-zinc-800/60">
-          <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+        <Card variant="inset" padding="sm">
+          <dt className="text-[11px] font-medium text-muted">
             Tembus Target
           </dt>
-          <dd className="font-mono-num mt-1 text-base font-bold text-emerald-600 dark:text-emerald-400">
+          <dd className="font-mono-num mt-1 text-base font-bold text-accent">
             {trend.daysMetTarget}/7 hari
           </dd>
-        </div>
+        </Card>
 
-        <div className="rounded-xl bg-slate-100/80 p-3 dark:bg-zinc-800/60">
-          <dt className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+        <Card variant="inset" padding="sm">
+          <dt className="text-[11px] font-medium text-muted">
             Hari Terbaik
           </dt>
-          <dd className="mt-1 truncate text-sm font-bold text-slate-900 dark:text-zinc-50">
+          <dd className="mt-1 truncate text-sm font-bold text-ink">
             {trend.bestDayLabel ? (
               <span title={`${trend.bestDayLabel} (${formatRupiah(trend.bestDayNet)})`}>
                 {trend.bestDayLabel.split(',')[0]} ·{' '}
-                <span className="font-mono-num text-[#EE4D2D] dark:text-[#FF7A59]">
+                <span className="font-mono-num text-accent">
                   {formatShortRupiahAxis(trend.bestDayNet)}
                 </span>
               </span>
             ) : (
-              <span className="text-slate-400 dark:text-zinc-500">Belum ada</span>
+              <span className="text-muted">Belum ada</span>
             )}
           </dd>
-        </div>
+        </Card>
       </dl>
-    </section>
+    </Card>
   );
 };

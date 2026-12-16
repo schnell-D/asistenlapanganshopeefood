@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeft, Clock } from 'lucide-react';
+import { Button, Card } from './ui';
 
 interface PlaceholderScreenProps {
   title: string;
@@ -11,32 +12,35 @@ export const PlaceholderScreen: React.FC<PlaceholderScreenProps> = ({
   onBackHome,
 }) => {
   return (
-    <section
+    <Card
+      as="section"
       aria-labelledby="placeholder-heading"
-      className="mx-auto max-w-xl rounded-3xl border border-white/[0.08] bg-[#1A1A1A] px-6 py-12 text-center"
+      className="mx-auto max-w-xl px-6 py-12 text-center"
+      padding="none"
     >
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#111111] text-[#C6FF4A] border border-white/10">
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-card2 text-muted">
         <Clock className="h-7 w-7" aria-hidden="true" />
       </div>
 
-      <p className="mt-5 text-[11px] font-extrabold uppercase tracking-widest text-zinc-400">
+      <p className="mt-5 text-[11px] font-extrabold uppercase tracking-widest text-muted">
         {title}
       </p>
       <h2
         id="placeholder-heading"
-        className="mt-2 font-display text-2xl font-extrabold text-white"
+        className="mt-2 font-display text-2xl font-extrabold text-ink"
       >
         Segera hadir
       </h2>
 
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        size="lg"
         onClick={onBackHome}
-        className="mt-7 inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#C6FF4A] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#111111] transition hover:brightness-95 active:scale-[0.98]"
+        className="mt-7"
       >
         <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>Kembali ke Beranda</span>
-      </button>
-    </section>
+      </Button>
+    </Card>
   );
 };

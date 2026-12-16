@@ -7,6 +7,8 @@ import type {
   DailyFinance,
   DailyFinanceHistoryEntry,
   GeoCoords,
+  ManualOnBidDayOverride,
+  OnBidSession,
   OrderEvalMode,
   OrderLog,
   PersonalSpot,
@@ -51,15 +53,25 @@ import {
   evaluateSpotHotspots,
   getRealtimeHourContext,
 } from './utils/radarHotspotLogic';
+import { getLabelDisplayName } from './utils/labelConfig';
+import {
+  findActiveOnBidSession,
+  isOnBidSessionOver12Hours,
+  startOnBidSession,
+  stopOnBidSession,
+  stopOnBidSessionAtClockTime,
+  upsertManualOnBidOverride,
+} from './utils/targetAndOnBidLogic';
 import {
   createDefaultFinance,
   getCurrentPositionPassive,
   getInitialChatMessages,
-  getInitialDarkMode,
   getInitialFinance,
   getInitialFinanceHistory,
   getInitialLastBackupAt,
+  getInitialManualOnBidOverrides,
   getInitialModes,
+  getInitialOnBidSessions,
   getInitialOrders,
   getInitialPersonalSpots,
   getInitialPopupEvaluations,
@@ -68,6 +80,8 @@ import {
   saveChatMessages,
   saveDarkModePreference,
   saveLastBackupAt,
+  saveManualOnBidOverrides,
+  saveOnBidSessions,
   saveToStorage,
   upsertFinanceHistoryEntry,
   watchPositionPassive,
@@ -110,7 +124,6 @@ export default function App() {
   const [isChangelogOpen, setIsChangelogOpen] = useState<boolean>(false);
   const [rainMode, setRainMode] = useState<boolean>(() => getInitialModes().rainMode);
   const [homeMode, setHomeMode] = useState<boolean>(() => getInitialModes().homeMode);
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => getInitialDarkMode());
 
   const [settings, setSettings] = useState<AppSettings>(() => getInitialSettings());
   const [orders, setOrders] = useState<OrderLog[]>(() => getInitialOrders(getInitialSettings()));
@@ -148,6 +161,16 @@ export default function App() {
   const [lastBackupAt, setLastBackupAt] = useState<number | null>(() =>
     getInitialLastBackupAt()
   );
+  const [onBidSessions, setOnBidSessions] = useState<OnBidSession[]>(() =>
+    getInitialOnBidSessions()
+  );
+  const [manualOnBidOverrides, setManualOnBidOverrides] = useState<
+    ManualOnBidDayOverride[]
+  >(() => getInitialManualOnBidOverrides());
+  const [overdueStopSession, setOverdueStopSession] = useState<OnBidSession | null>(
+    null
+  );
+  const dismissedOverdueIdRef = useRef<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<{
     bundle: ParsedBackupBundle;
     fileName: string;
@@ -203,16 +226,11 @@ export default function App() {
     return stopWatch;
   }, [isFollowingGps]);
 
-  // Sync dark mode class on <html>
+  // Enforce unified dark theme class on <html>
   useEffect(() => {
-    const root = document.documentElement;
-    if (isDarkMode) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    saveDarkModePreference(isDarkMode);
-  }, [isDarkMode]);
+    document.documentElement.classList.add('dark');
+    saveDarkModePreference(true);
+  }, []);
 
   // Persist domain state
   useEffect(() => {
@@ -251,6 +269,29 @@ export default function App() {
   useEffect(() => {
     saveChatMessages(chatMessages);
   }, [chatMessages]);
+
+  useEffect(() => {
+    saveOnBidSessions(onBidSessions);
+  }, [onBidSessions]);
+
+  useEffect(() => {
+    saveManualOnBidOverrides(manualOnBidOverrides);
+  }, [manualOnBidOverrides]);
+
+  useEffect(() => {
+    const active = findActiveOnBidSession(onBidSessions);
+    if (!active) {
+      dismissedOverdueIdRef.current = null;
+      return;
+    }
+    if (
+      isOnBidSessionOver12Hours(active, now.getTime()) &&
+      dismissedOverdueIdRef.current !== active.id &&
+      !overdueStopSession
+    ) {
+      setOverdueStopSession(active);
+    }
+  }, [onBidSessions, minuteBucketKey, overdueStopSession]);
 
   const showToast = useCallback(
     (text: string, type: 'success' | 'error' = 'success') => {
@@ -418,6 +459,66 @@ export default function App() {
       ...prev,
       dailyTarget: next.dailyTarget,
     }));
+  };
+
+  const handleStartOnBid = () => {
+    const nowMs = Date.now();
+    const active = findActiveOnBidSession(onBidSessions);
+    if (active) {
+      if (isOnBidSessionOver12Hours(active, nowMs)) {
+        setOverdueStopSession(active);
+      }
+      return;
+    }
+    const newSession = startOnBidSession({
+      id: makeId(),
+      dateKey: clock.dateKey,
+      nowMs,
+    });
+    setOnBidSessions((prev) => [newSession, ...prev]);
+    showToast(`Sesi On-Bid dimulai (${clock.shortTime} WIB)`);
+  };
+
+  const handleStopOnBid = () => {
+    const nowMs = Date.now();
+    const active = findActiveOnBidSession(onBidSessions);
+    if (!active) return;
+    if (isOnBidSessionOver12Hours(active, nowMs)) {
+      setOverdueStopSession(active);
+      return;
+    }
+    setOnBidSessions((prev) =>
+      prev.map((s) => (s.id === active.id ? stopOnBidSession(s, nowMs) : s))
+    );
+    showToast(`Sesi On-Bid dihentikan (${clock.shortTime} WIB)`);
+  };
+
+  const handleConfirmOverdueStop = (clockHHMM: string) => {
+    if (!overdueStopSession) return;
+    try {
+      const stopped = stopOnBidSessionAtClockTime(overdueStopSession, clockHHMM);
+      setOnBidSessions((prev) =>
+        prev.map((s) => (s.id === stopped.id ? stopped : s))
+      );
+      setOverdueStopSession(null);
+      showToast(`Sesi On-Bid ditutup pukul ${clockHHMM} WIB`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Format jam selesai tidak valid.',
+        'error'
+      );
+    }
+  };
+
+  const handleSaveManualOnBidDay = (dateKey: string, hours: number | null) => {
+    setManualOnBidOverrides((prev) =>
+      upsertManualOnBidOverride(prev, dateKey, hours, Date.now())
+    );
+    showToast(
+      hours === null
+        ? `Jam on-bid manual tanggal ${dateKey} dihapus`
+        : `Jam on-bid ${dateKey} disimpan (${hours.toFixed(1)} jam)`
+    );
   };
 
   const handleAddRestoNote = (note: Omit<RestoNote, 'id' | 'createdAt'>) => {
@@ -635,7 +736,7 @@ export default function App() {
     setPopupEvaluations((prev) => [record, ...prev]);
     setOrderEvalModal({ status: 'closed' });
     showToast(
-      `Keputusan ${decision} disimpan (${computed.label} · ${computed.estimasiMenit} mnt).`
+      `Keputusan ${decision} disimpan (${getLabelDisplayName(computed.label)} · ${computed.estimasiMenit} mnt).`
     );
   };
 
@@ -678,6 +779,8 @@ export default function App() {
       finance,
       financeHistory,
       modes: { rainMode, homeMode },
+      onBidSessions,
+      manualOnBidOverrides,
       exportedDateKey: clock.dateKey,
       now: backupNow,
     });
@@ -723,6 +826,8 @@ export default function App() {
         finance,
         financeHistory,
         modes: { rainMode, homeMode },
+        onBidSessions,
+        manualOnBidOverrides,
       },
       incoming: pendingRestore.bundle,
       mode,
@@ -734,6 +839,8 @@ export default function App() {
     setPersonalSpots(outcome.nextPersonalSpots);
     setRestoNotes(outcome.nextRestoNotes);
     setFinanceHistory(outcome.nextFinanceHistory);
+    setOnBidSessions(outcome.nextOnBidSessions);
+    setManualOnBidOverrides(outcome.nextManualOnBidOverrides);
 
     if (mode === 'replace') {
       if (outcome.nextFinance) {
@@ -766,7 +873,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-[#111111] dark:text-white">
+    <div className="min-h-screen bg-canvas text-ink">
       <TopCockpit
         clock={clock}
         rainMode={rainMode}
@@ -797,12 +904,25 @@ export default function App() {
                 popupEvaluations={popupEvaluations}
                 finance={finance}
                 settings={settings}
+                onBidSessions={onBidSessions}
+                manualOnBidOverrides={manualOnBidOverrides}
+                overdueStopSession={overdueStopSession}
                 todayDateKey={clock.dateKey}
                 currentHourWib={clock.hour}
+                nowMs={now.getTime()}
                 backupReminder={backupReminder}
                 onNavigate={setActiveTab}
                 onImportScreenshots={handleImportScreenshots}
                 onEvaluatePopupOrder={handleEvaluatePopupOrder}
+                onStartOnBid={handleStartOnBid}
+                onStopOnBid={handleStopOnBid}
+                onConfirmOverdueStop={handleConfirmOverdueStop}
+                onDismissOverdueModal={() => {
+                  if (overdueStopSession) {
+                    dismissedOverdueIdRef.current = overdueStopSession.id;
+                  }
+                  setOverdueStopSession(null);
+                }}
               />
             )}
 
@@ -819,7 +939,6 @@ export default function App() {
                 isRefreshingGps={isRefreshingGps}
                 gpsMessage={gpsMessage}
                 realtimeHour={realtimeHour}
-                isDarkMode={isDarkMode}
                 onToggleFollowGps={handleToggleFollowGps}
                 onRefreshGpsAndHotspots={handleRefreshGpsAndHotspots}
                 onAddPersonalSpot={handleAddPersonalSpot}
@@ -832,7 +951,6 @@ export default function App() {
               <PolaRiwayatTab
                 orders={orders}
                 todayDateKey={clock.dateKey}
-                isDarkMode={isDarkMode}
                 onDeleteOrder={handleDeleteOrder}
               />
             )}
@@ -851,7 +969,10 @@ export default function App() {
                 orders={orders}
                 popupEvaluations={popupEvaluations}
                 settings={settings}
+                onBidSessions={onBidSessions}
+                manualOnBidOverrides={manualOnBidOverrides}
                 todayDateKey={clock.dateKey}
+                onSaveManualOnBidDay={handleSaveManualOnBidDay}
                 onDeleteTrip={handleDeleteOrder}
                 onBackHome={() => setActiveTab('beranda')}
               />
@@ -862,6 +983,8 @@ export default function App() {
                 orders={orders}
                 popupEvaluations={popupEvaluations}
                 settings={settings}
+                onBidSessions={onBidSessions}
+                manualOnBidOverrides={manualOnBidOverrides}
                 todayDateKey={clock.dateKey}
                 onImportScreenshots={handleImportScreenshots}
                 onBackHome={() => setActiveTab('beranda')}
@@ -875,6 +998,8 @@ export default function App() {
                 popupEvaluations={popupEvaluations}
                 finance={finance}
                 settings={settings}
+                onBidSessions={onBidSessions}
+                manualOnBidOverrides={manualOnBidOverrides}
                 hotspots={hotspotEvaluations}
                 onSaveMessages={setChatMessages}
                 onOpenSettings={() => setActiveTab('pengaturan')}
@@ -903,8 +1028,6 @@ export default function App() {
                 restoNotes={restoNotes}
                 onAddRestoNote={handleAddRestoNote}
                 onDeleteRestoNote={handleDeleteRestoNote}
-                isDarkMode={isDarkMode}
-                onToggleDarkMode={() => setIsDarkMode((v) => !v)}
                 onExportCsv={handleExportCsv}
                 onResetDailyData={handleResetDailyData}
                 onNotify={showToast}

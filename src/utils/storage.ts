@@ -4,6 +4,8 @@ import type {
   DailyFinance,
   DailyFinanceHistoryEntry,
   GeoCoords,
+  ManualOnBidDayOverride,
+  OnBidSession,
   PersonalSpot,
   PopupEvaluationRecord,
   RestoNote,
@@ -12,6 +14,7 @@ import type {
 import { calculateDailyNetProfit } from './fieldLogic';
 import {
   DEFAULT_APP_SETTINGS,
+  migrateLegacyEvaluations,
   migrateLegacyOrders,
   migrateSavedSettings,
 } from './homeDashboardLogic';
@@ -28,6 +31,8 @@ const KEYS = {
   settings: 'sf_field_settings_v1',
   lastBackupAt: 'sf_field_last_backup_at_v1',
   chatMessages: 'sf_field_chat_messages_v1',
+  onBidSessions: 'sf_field_on_bid_sessions_v1',
+  manualOnBidOverrides: 'sf_field_on_bid_overrides_v1',
 } as const;
 
 export interface SavedModes {
@@ -100,7 +105,49 @@ export function getInitialRestoNotes(): RestoNote[] {
 
 export function getInitialPopupEvaluations(): PopupEvaluationRecord[] {
   const raw = loadFromStorage<unknown[]>('popupEvaluations', []);
-  return Array.isArray(raw) ? (raw as PopupEvaluationRecord[]) : [];
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const { evaluations, migrated } = migrateLegacyEvaluations(raw);
+  if (migrated) {
+    saveToStorage('popupEvaluations', evaluations);
+  }
+  return evaluations;
+}
+
+export function getInitialOnBidSessions(): OnBidSession[] {
+  const raw = loadFromStorage<unknown[]>('onBidSessions', []);
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is OnBidSession => {
+    if (!item || typeof item !== 'object') return false;
+    const s = item as Partial<OnBidSession>;
+    return (
+      typeof s.id === 'string' &&
+      typeof s.dateKey === 'string' &&
+      typeof s.startedAt === 'number' &&
+      Number.isFinite(s.startedAt)
+    );
+  });
+}
+
+export function saveOnBidSessions(sessions: OnBidSession[]): void {
+  saveToStorage('onBidSessions', sessions);
+}
+
+export function getInitialManualOnBidOverrides(): ManualOnBidDayOverride[] {
+  const raw = loadFromStorage<unknown[]>('manualOnBidOverrides', []);
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is ManualOnBidDayOverride => {
+    if (!item || typeof item !== 'object') return false;
+    const o = item as Partial<ManualOnBidDayOverride>;
+    return (
+      typeof o.dateKey === 'string' &&
+      typeof o.hours === 'number' &&
+      Number.isFinite(o.hours)
+    );
+  });
+}
+
+export function saveManualOnBidOverrides(overrides: ManualOnBidDayOverride[]): void {
+  saveToStorage('manualOnBidOverrides', overrides);
 }
 
 export function getInitialChatMessages(maxMessages = 50): ChatMessage[] {

@@ -1,12 +1,24 @@
 import type {
   AppSettings,
+  ManualOnBidDayOverride,
+  OnBidSession,
   OrderQualityLabel,
   PopupEvaluationRecord,
   Trip,
 } from '../types/field';
 import { getWibDateKeyFromTimestamp, getWibHourFromTimestamp } from './fieldLogic';
-import { classifyOrderLabel } from './homeDashboardLogic';
+import { classifyOrderLabel, DEFAULT_APP_SETTINGS } from './homeDashboardLogic';
+import {
+  getLabelDisplayName,
+  normalizeQualityLabel,
+  QUALITY_LABEL_ORDER,
+} from './labelConfig';
 import { getTripRestoNames, normalizeRestoName } from './orderEvalLogic';
+import {
+  computeTargetMetrics,
+  resolveDayOnBidDuration,
+  select30DayAverageRevenuePerTrip,
+} from './targetAndOnBidLogic';
 import { parseTimeToMinutes, shiftIsoDate } from './tripLogic';
 
 export type StatsPeriodFilter = 'today' | '7d' | '30d' | 'all';
@@ -76,6 +88,33 @@ export interface EvaluationAccuracyStats {
   labelDistribution: LabelDistributionItem[];
 }
 
+export interface DailyOnBidBucket {
+  dateKey: string;
+  label: string;
+  shortDate: string;
+  grossIncome: number;
+  onBidHours: number;
+  rpPerJamOnBid: number;
+  qualityLabel: OrderQualityLabel | null;
+  isEstimate: boolean;
+  source: 'manual' | 'sessions' | 'perkiraan' | 'none';
+  tripCount: number;
+  orderCount: number;
+}
+
+export interface OnBidStatsSummary {
+  totalOnBidHours: number;
+  totalWorkingMinutes: number;
+  avgRpPerJamOnBid: number;
+  ordersPerOnBidHour: number;
+  workingVsOnBidPercent: number;
+  avgRevenuePerTrip: number;
+  usedTripAvgFallback: boolean;
+  requiredOrdersPerHour: number;
+  targetRpPerHour: number;
+  estimatedDaysCount: number;
+}
+
 export interface FullStatisticsResult {
   period: StatsPeriodFilter;
   hasSufficientData: boolean;
@@ -85,6 +124,8 @@ export interface FullStatisticsResult {
   weekdayBuckets: RateBarBucket[];
   gabunganVsTunggal: GabunganVsTunggalStats;
   evaluationAccuracy: EvaluationAccuracyStats;
+  dailyOnBidBuckets: DailyOnBidBucket[];
+  onBidMetrics: OnBidStatsSummary;
   insights: string[];
 }
 
@@ -310,7 +351,7 @@ export function computePerRestoStats(
     const rawNames = getTripRestoNames(trip);
     const seenKeysInTrip = new Set<string>();
     const rpPerJam = getTripEffectiveRpPerJam(trip, settings);
-    const label = trip.label ?? classifyOrderLabel(rpPerJam, settings);
+    const label = classifyOrderLabel(rpPerJam, settings);
     const waitMin = Math.max(0, trip.durasi?.tunggu ?? 0);
     const pickupMin = Math.max(0, trip.durasi?.menujuResto ?? 0);
 
@@ -328,7 +369,7 @@ export function computePerRestoStats(
           sumRpPerJam: 0,
           sumWaitMin: 0,
           sumPickupMin: 0,
-          labelCounts: { EMAS: 0, BAGUS: 0, SAMPAH: 0 },
+          labelCounts: { CUAN: 0, STANDAR: 0, SAMPAH: 0 },
         };
         groups.set(normKey, entry);
       }
@@ -362,7 +403,7 @@ export function computePerRestoStats(
     const avgPickupMin = Math.round(entry.sumPickupMin / entry.tripCount);
 
     const fallbackLabel = classifyOrderLabel(avgRpPerJam, settings);
-    const orderLabels: OrderQualityLabel[] = ['EMAS', 'BAGUS', 'SAMPAH'];
+    const orderLabels: OrderQualityLabel[] = [...QUALITY_LABEL_ORDER];
     let dominantLabel: OrderQualityLabel = fallbackLabel;
     let topCount = -1;
     for (const lbl of orderLabels) {
@@ -528,7 +569,8 @@ export function computeGabunganVsTunggal(
 }
 
 export function computeEvaluationAccuracy(
-  evaluations: PopupEvaluationRecord[]
+  evaluations: PopupEvaluationRecord[],
+  settings: AppSettings = DEFAULT_APP_SETTINGS
 ): EvaluationAccuracyStats {
   const matched = evaluations.filter(
     (ev) =>
@@ -555,9 +597,16 @@ export function computeEvaluationAccuracy(
   const within5MinPercent =
     matchedCount > 0 ? Math.round((within5MinCount / matchedCount) * 100) : 0;
 
-  const labels: OrderQualityLabel[] = ['EMAS', 'BAGUS', 'SAMPAH'];
-  const labelDistribution: LabelDistributionItem[] = labels.map((label) => {
-    const items = evaluations.filter((ev) => ev.label === label);
+  const recalculated = evaluations.map((ev) => ({
+    ...ev,
+    computedLabel:
+      ev.rpPerJam > 0
+        ? classifyOrderLabel(ev.rpPerJam, settings)
+        : normalizeQualityLabel(ev.label),
+  }));
+
+  const labelDistribution: LabelDistributionItem[] = QUALITY_LABEL_ORDER.map((label) => {
+    const items = recalculated.filter((ev) => ev.computedLabel === label);
     const count = items.length;
     const ambilCount = items.filter((ev) => ev.keputusan === 'AMBIL').length;
     const skipCount = count - ambilCount;
@@ -601,20 +650,22 @@ export function generateAutoInsights(params: {
   } = params;
 
   const insights: string[] = [];
+  const metrics = computeTargetMetrics(settings);
+  const standarName = getLabelDisplayName('STANDAR');
 
-  // 1. Slow / under-BAGUS resto alert (requires >= 3 trips)
+  // 1. Slow / under-STANDAR resto alert (requires >= 3 trips)
   const problemRestos = perResto
     .filter(
       (r) =>
         r.tripCount >= MIN_INSIGHT_TRIPS &&
-        (r.isSeringLama || r.avgRpPerJam < settings.bagusRpPerHour)
+        (r.isSeringLama || r.avgRpPerJam < metrics.standarThreshold)
     )
     .sort((a, b) => a.avgRpPerJam - b.avgRpPerJam);
 
   if (problemRestos.length > 0) {
     const r = problemRestos[0];
     const rateNote =
-      r.avgRpPerJam < settings.bagusRpPerHour ? ', di bawah batas BAGUS' : '';
+      r.avgRpPerJam < metrics.standarThreshold ? `, di bawah batas ${standarName}` : '';
     insights.push(
       `${r.restoName}: rata-rata menunggu ${r.avgWaitMin} mnt, Rp/jam ${formatIdThousands(
         r.avgRpPerJam
@@ -704,12 +755,165 @@ export function generateAutoInsights(params: {
   return insights.slice(0, 4);
 }
 
+function formatShortDayMonth(dateKey: string): string {
+  const m = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return dateKey;
+  return `${m[3]}/${m[2]}`;
+}
+
+export function computeOnBidStatistics(params: {
+  filteredTrips: Trip[];
+  allTrips: Trip[];
+  summary: SummaryStatsResult;
+  period: StatsPeriodFilter;
+  todayDateKey: string;
+  settings: AppSettings;
+  onBidSessions?: OnBidSession[];
+  manualOnBidOverrides?: ManualOnBidDayOverride[];
+}): {
+  dailyOnBidBuckets: DailyOnBidBucket[];
+  onBidMetrics: OnBidStatsSummary;
+} {
+  const {
+    filteredTrips,
+    allTrips,
+    summary,
+    period,
+    todayDateKey,
+    settings,
+    onBidSessions = [],
+    manualOnBidOverrides = [],
+  } = params;
+
+  const tripsByDate = new Map<string, Trip[]>();
+  for (const trip of filteredTrips) {
+    const dk = resolveDateKey(trip.tanggal, trip.timestamp);
+    const list = tripsByDate.get(dk) ?? [];
+    list.push(trip);
+    tripsByDate.set(dk, list);
+  }
+
+  const dateKeySet = new Set<string>(tripsByDate.keys());
+  for (const session of onBidSessions) {
+    if (isDateKeyInPeriod(session.dateKey, period, todayDateKey)) {
+      dateKeySet.add(session.dateKey);
+    }
+  }
+  for (const ov of manualOnBidOverrides) {
+    if (ov.hours > 0 && isDateKeyInPeriod(ov.dateKey, period, todayDateKey)) {
+      dateKeySet.add(ov.dateKey);
+    }
+  }
+
+  const sortedDates = Array.from(dateKeySet).sort((a, b) => a.localeCompare(b));
+  const metrics = computeTargetMetrics(settings);
+
+  const dailyOnBidBuckets: DailyOnBidBucket[] = [];
+  let totalOnBidHours = 0;
+  let estimatedDaysCount = 0;
+
+  for (const dateKey of sortedDates) {
+    const dayTrips = tripsByDate.get(dateKey) ?? [];
+    const duration = resolveDayOnBidDuration({
+      dateKey,
+      sessions: onBidSessions,
+      manualOverrides: manualOnBidOverrides,
+      orders: dayTrips,
+    });
+
+    const grossIncome = dayTrips.reduce(
+      (sum, t) => sum + getTripEffectiveIncome(t, settings.incentivePerPoint),
+      0
+    );
+    const orderCount = dayTrips.reduce(
+      (sum, t) => sum + Math.max(1, t.orders?.length ?? 1),
+      0
+    );
+
+    const onBidHours = duration.hours;
+    const rpPerJamOnBid =
+      onBidHours > 0 ? Math.round(grossIncome / onBidHours) : 0;
+
+    if (onBidHours > 0) {
+      totalOnBidHours += onBidHours;
+      if (duration.isEstimate) {
+        estimatedDaysCount += 1;
+      }
+    }
+
+    if (onBidHours > 0 || dayTrips.length > 0) {
+      dailyOnBidBuckets.push({
+        dateKey,
+        label: formatShortDayMonth(dateKey),
+        shortDate: formatShortDayMonth(dateKey),
+        grossIncome,
+        onBidHours: Number(onBidHours.toFixed(2)),
+        rpPerJamOnBid,
+        qualityLabel:
+          onBidHours > 0 && grossIncome > 0
+            ? classifyOrderLabel(rpPerJamOnBid, settings)
+            : null,
+        isEstimate: duration.isEstimate,
+        source: duration.source,
+        tripCount: dayTrips.length,
+        orderCount,
+      });
+    }
+  }
+
+  const roundedOnBidHours = Number(totalOnBidHours.toFixed(2));
+  const avgRpPerJamOnBid =
+    totalOnBidHours > 0 ? Math.round(summary.totalPendapatan / totalOnBidHours) : 0;
+  const ordersPerOnBidHour =
+    totalOnBidHours > 0 ? Number((summary.jumlahOrder / totalOnBidHours).toFixed(2)) : 0;
+  const totalOnBidMinutes = totalOnBidHours * 60;
+  const workingVsOnBidPercent =
+    totalOnBidMinutes > 0
+      ? Math.min(100, Math.round((summary.totalActiveMinutes / totalOnBidMinutes) * 100))
+      : 0;
+
+  const avgTripInfo =
+    filteredTrips.length > 0
+      ? {
+          avgRevenuePerTrip: Math.round(summary.totalPendapatan / filteredTrips.length),
+          usedFallback: false,
+        }
+      : select30DayAverageRevenuePerTrip({
+          orders: allTrips,
+          settings,
+          todayDateKey,
+        });
+
+  const avgRevenuePerTrip = Math.max(1, avgTripInfo.avgRevenuePerTrip);
+  const requiredOrdersPerHour = Number(
+    (metrics.targetRpPerHour / avgRevenuePerTrip).toFixed(2)
+  );
+
+  return {
+    dailyOnBidBuckets,
+    onBidMetrics: {
+      totalOnBidHours: roundedOnBidHours,
+      totalWorkingMinutes: summary.totalActiveMinutes,
+      avgRpPerJamOnBid,
+      ordersPerOnBidHour,
+      workingVsOnBidPercent,
+      avgRevenuePerTrip,
+      usedTripAvgFallback: avgTripInfo.usedFallback,
+      requiredOrdersPerHour,
+      targetRpPerHour: metrics.targetRpPerHour,
+      estimatedDaysCount,
+    },
+  };
+}
+
 export function computeFullStatistics(params: {
   trips: Trip[];
   popupEvaluations: PopupEvaluationRecord[];
   period: StatsPeriodFilter;
   todayDateKey: string;
   settings: AppSettings;
+  onBidSessions?: OnBidSession[];
+  manualOnBidOverrides?: ManualOnBidDayOverride[];
 }): FullStatisticsResult {
   const filteredTrips = filterTripsByPeriod(
     params.trips,
@@ -730,7 +934,20 @@ export function computeFullStatistics(params: {
     filteredTrips,
     params.settings
   );
-  const evaluationAccuracy = computeEvaluationAccuracy(filteredEvals);
+  const evaluationAccuracy = computeEvaluationAccuracy(
+    filteredEvals,
+    params.settings
+  );
+  const { dailyOnBidBuckets, onBidMetrics } = computeOnBidStatistics({
+    filteredTrips,
+    allTrips: params.trips,
+    summary,
+    period: params.period,
+    todayDateKey: params.todayDateKey,
+    settings: params.settings,
+    onBidSessions: params.onBidSessions,
+    manualOnBidOverrides: params.manualOnBidOverrides,
+  });
   const insights = generateAutoInsights({
     perResto,
     hourlyBuckets,
@@ -751,6 +968,8 @@ export function computeFullStatistics(params: {
     weekdayBuckets,
     gabunganVsTunggal,
     evaluationAccuracy,
+    dailyOnBidBuckets,
+    onBidMetrics,
     insights,
   };
 }

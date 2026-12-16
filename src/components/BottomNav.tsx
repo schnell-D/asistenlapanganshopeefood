@@ -22,7 +22,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelectTab }) 
   return (
     <nav
       aria-label="Navigasi utama"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-white/[0.08] bg-[#111111]/95 backdrop-blur-md pb-safe"
+      className="fixed bottom-0 left-0 right-0 z-40 border-t border-line bg-canvas/95 backdrop-blur-md pb-safe"
     >
       <div
         role="tablist"
@@ -42,15 +42,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelectTab }) 
               id={`tab-${item.id}`}
               onClick={() => onSelectTab(item.id)}
               className={`group relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[10px] font-extrabold uppercase tracking-wider transition-all duration-200 active:scale-[0.96] sm:flex-row sm:gap-2 sm:text-xs ${
-                isActive
-                  ? 'text-[#C6FF4A]'
-                  : 'text-zinc-400 hover:text-white'
+                isActive ? 'text-accent' : 'text-muted hover:text-ink'
               }`}
             >
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 h-0.5 w-8 rounded-full bg-[#C6FF4A]"
+                  className="absolute top-0 h-0.5 w-8 rounded-full bg-accent"
                 />
               )}
               <Icon

@@ -28,6 +28,13 @@ import { buildMapsDirectionsUrl, getNextCorridorSpot } from '../utils/fieldLogic
 import { formatDistanceLabel } from '../utils/radarHotspotLogic';
 import { getCurrentPositionPassive, triggerTimerAlert } from '../utils/storage';
 import { RadarSpotMapCard } from './RadarSpotMapCard';
+import { Badge } from './ui/Badge';
+import { Button } from './ui/Button';
+import { Card } from './ui/Card';
+import { Chip } from './ui/Chip';
+import { Input } from './ui/Input';
+import { ProgressBar } from './ui/ProgressBar';
+import { SectionHeader } from './ui/SectionHeader';
 
 const SPOT_TAGS: SpotTag[] = ['Food Ramai', 'SPX Cepat', 'Parkir Aman', 'Berteduh'];
 
@@ -43,7 +50,6 @@ interface RadarSpotTabProps {
   isRefreshingGps: boolean;
   gpsMessage: string | null;
   realtimeHour: RealtimeHourContext;
-  isDarkMode: boolean;
   onToggleFollowGps: () => void;
   onRefreshGpsAndHotspots: () => void;
   onAddPersonalSpot: (spot: Omit<PersonalSpot, 'id' | 'createdAt'>) => void;
@@ -63,7 +69,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
   isRefreshingGps,
   gpsMessage,
   realtimeHour,
-  isDarkMode,
   onToggleFollowGps,
   onRefreshGpsAndHotspots,
   onAddPersonalSpot,
@@ -72,7 +77,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
 }) => {
   const spots = hotspots.map((h) => h.spot);
 
-  // Smart Rotation Timer State
   const [durationMinutes, setDurationMinutes] = useState<15 | 20>(15);
   const [secondsLeft, setSecondsLeft] = useState<number>(15 * 60);
   const [isRunning, setIsRunning] = useState<boolean>(false);
@@ -80,14 +84,12 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
   const [anchorSpotId, setAnchorSpotId] = useState<string | null>(spots[0]?.id ?? null);
   const [hasManualSelection, setHasManualSelection] = useState<boolean>(false);
 
-  // Personal Spot Form State
   const [spotName, setSpotName] = useState('');
   const [selectedTags, setSelectedTags] = useState<SpotTag[]>(['Food Ramai']);
   const [isSavingGps, setIsSavingGps] = useState(false);
   const [formError, setFormError] = useState('');
   const [lastCoords, setLastCoords] = useState<GeoCoords | null>(null);
 
-  // Auto-follow #1 ranked hotspot until user explicitly picks a spot
   useEffect(() => {
     if (spots.length === 0) return;
     if (!hasManualSelection || !anchorSpotId || !spots.some((s) => s.id === anchorSpotId)) {
@@ -199,7 +201,6 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
         isRefreshingGps={isRefreshingGps}
         gpsMessage={gpsMessage}
         realtimeHour={realtimeHour}
-        isDarkMode={isDarkMode}
         selectedSpotId={anchorSpotId}
         onSelectSpot={(id) => {
           setHasManualSelection(true);
@@ -219,16 +220,18 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:items-start">
         {/* 1. Smart Rotation Timer Card */}
-        <section
+        <Card
+          as="section"
           aria-labelledby="timer-heading"
-          className="order-1 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
+          padding="md"
+          className="order-1 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-1"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Timer className="h-5 w-5 shrink-0 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Timer className="h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
               <h2
                 id="timer-heading"
-                className="truncate text-[15px] font-bold text-slate-900 dark:text-white sm:text-base"
+                className="truncate text-[15px] font-extrabold text-ink sm:text-base"
               >
                 Timer Rotasi
               </h2>
@@ -237,22 +240,17 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
             <div
               role="group"
               aria-label="Pilih durasi rotasi"
-              className="inline-flex shrink-0 rounded-xl bg-slate-100 p-1 dark:bg-zinc-800"
+              className="flex shrink-0 items-center gap-1.5"
             >
               {([15, 20] as const).map((mins) => (
-                <button
+                <Chip
                   key={mins}
-                  type="button"
+                  variant="neutral"
+                  active={durationMinutes === mins}
                   onClick={() => handleSelectDuration(mins)}
-                  aria-pressed={durationMinutes === mins}
-                  className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-all duration-150 whitespace-nowrap sm:px-3 ${
-                    durationMinutes === mins
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-950 dark:text-zinc-50'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                  }`}
                 >
                   {mins} Menit
-                </button>
+                </Chip>
               ))}
             </div>
           </div>
@@ -262,12 +260,12 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
               <div
                 data-testid="rotation-timer-display"
                 className={`font-mono-num text-4xl font-bold tracking-tight sm:text-5xl ${
-                  isExpired ? 'text-[#EE4D2D]' : 'text-slate-900 dark:text-zinc-50'
+                  isExpired ? 'text-danger' : 'text-ink'
                 }`}
               >
                 {mm}:{ss}
               </div>
-              <p className="mt-1 text-xs font-medium text-slate-500 dark:text-zinc-400">
+              <p className="mt-1 text-xs font-medium text-muted">
                 {isExpired
                   ? 'Waktu ngetem selesai — saatnya geser ke titik berikutnya.'
                   : isRunning
@@ -277,26 +275,22 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
             </div>
           </div>
 
-          <div
-            aria-hidden="true"
-            className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800"
-          >
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                isExpired ? 'bg-amber-500' : 'bg-[#EE4D2D]'
-              }`}
-              style={{ width: `${elapsedPercent}%` }}
-            />
-          </div>
+          <ProgressBar
+            value={elapsedPercent}
+            max={100}
+            label="Progres timer rotasi"
+            className="mt-3"
+          />
 
           <div className="mt-4 grid grid-cols-3 gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="md"
               onClick={() => {
                 setIsExpired(false);
                 setIsRunning((prev) => !prev);
               }}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#EE4D2D] px-3 py-2 text-sm font-bold text-white shadow-xs transition-all hover:bg-[#d93f20] active:scale-[0.98]"
+              className={isRunning ? 'border-accent/60 text-accent' : ''}
             >
               {isRunning ? (
                 <>
@@ -305,43 +299,39 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                 </>
               ) : (
                 <>
-                  <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Play className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
                   <span>Mulai</span>
                 </>
               )}
-            </button>
+            </Button>
 
-            <button
-              type="button"
-              onClick={handleResetTimer}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 transition-all hover:bg-slate-100 active:scale-[0.98] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-            >
+            <Button variant="secondary" size="md" onClick={handleResetTimer}>
               <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Reset</span>
-            </button>
+            </Button>
 
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="md"
               onClick={handleShiftToNextSpot}
               disabled={!nextSuggestedSpot}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 transition-all hover:bg-slate-50 active:scale-[0.98] disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
             >
-              <SkipForward className="h-4 w-4 shrink-0 text-[#EE4D2D]" aria-hidden="true" />
+              <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Geser</span>
-            </button>
+            </Button>
           </div>
 
           {nextSuggestedSpot && (
-            <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-zinc-800/70">
+            <Card variant="inset" padding="sm" className="mt-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[#EE4D2D] dark:text-[#FF7A59]">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-muted">
                     Saran Geser Koridor Berikutnya
                   </p>
-                  <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-zinc-100">
+                  <p className="mt-0.5 text-sm font-bold text-ink">
                     {nextSuggestedSpot.name}
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  <p className="text-xs text-muted">
                     {nextSuggestedSpot.area} · {nextSuggestedSpot.corridorLabel}
                   </p>
                 </div>
@@ -353,115 +343,99 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border border-line bg-card2 px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider text-ink transition hover:border-accent/60 whitespace-nowrap"
                 >
                   <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Maps</span>
                 </a>
               </div>
-            </div>
+            </Card>
           )}
-        </section>
+        </Card>
 
         {/* 3. Save Personal Gacor Spot Section */}
-        <section
+        <Card
+          as="section"
           aria-labelledby="save-spot-heading"
-          className="order-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs transition-colors dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-2"
+          padding="md"
+          className="order-3 lg:order-none lg:col-span-5 lg:col-start-1 lg:row-start-2"
         >
-          <div className="flex items-center gap-2">
-            <BookmarkPlus className="h-5 w-5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
-            <h2
-              id="save-spot-heading"
-              className="text-base font-bold text-slate-900 dark:text-white"
-            >
-              Simpan Spot Gacor Pribadi
-            </h2>
-          </div>
+          <SectionHeader
+            headingId="save-spot-heading"
+            title="Simpan Spot Gacor Pribadi"
+            icon={<BookmarkPlus className="h-5 w-5" />}
+          />
 
-          <form onSubmit={handleSaveSpot} className="mt-3 space-y-3" noValidate>
-            <div>
-              <label
-                htmlFor="personal-spot-name"
-                className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
-              >
-                Nama Spot / Warung / Titik Mangkal
-              </label>
-              <input
-                id="personal-spot-name"
-                type="text"
-                value={spotName}
-                onChange={(e) => {
-                  setSpotName(e.target.value);
-                  if (formError) setFormError('');
-                }}
-                placeholder="Contoh: Teras Alfamart Ciomas"
-                className="mt-1.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#EE4D2D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#EE4D2D]/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#FF7A59]"
-              />
-              {formError && (
-                <p role="alert" className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">
-                  {formError}
-                </p>
-              )}
-            </div>
+          <form onSubmit={handleSaveSpot} className="mt-4 space-y-3" noValidate>
+            <Input
+              id="personal-spot-name"
+              type="text"
+              label="Nama Spot / Warung / Titik Mangkal"
+              value={spotName}
+              onChange={(e) => {
+                setSpotName(e.target.value);
+                if (formError) setFormError('');
+              }}
+              placeholder="Contoh: Teras Alfamart Ciomas"
+              error={formError}
+            />
 
             <div>
-              <span className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-muted">
                 Karakter Spot (Pilih satu atau lebih)
               </span>
               <div className="mt-1.5 grid grid-cols-2 gap-2">
                 {SPOT_TAGS.map((tag) => {
                   const active = selectedTags.includes(tag);
                   return (
-                    <button
+                    <Chip
                       key={tag}
-                      type="button"
+                      variant="neutral"
+                      active={active}
                       onClick={() => toggleTag(tag)}
-                      aria-pressed={active}
-                      className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all duration-150 ${
-                        active
-                          ? 'border-[#EE4D2D] bg-[#EE4D2D]/10 text-[#EE4D2D] dark:border-[#FF7A59] dark:bg-[#EE4D2D]/20 dark:text-[#FF7A59]'
-                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800'
-                      }`}
+                      icon={active ? <Check className="h-3.5 w-3.5" /> : undefined}
+                      className="w-full justify-center"
                     >
-                      {active && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                      <span className="truncate">{tag}</span>
-                    </button>
+                      {tag}
+                    </Chip>
                   );
                 })}
               </div>
             </div>
 
-            <button
+            <Button
               type="submit"
+              variant="secondary"
+              size="lg"
+              fullWidth
               disabled={isSavingGps}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white transition-all hover:bg-slate-800 active:scale-[0.98] disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
             >
               <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 {isSavingGps ? 'Mengambil Koordinat GPS...' : 'Simpan Spot & Koordinat GPS'}
               </span>
-            </button>
+            </Button>
 
             {lastCoords && (
-              <p className="font-mono-num text-[11px] text-slate-500 dark:text-zinc-400">
+              <p className="font-mono-num text-[11px] text-muted">
                 GPS terakhir: {lastCoords.lat}, {lastCoords.lng}
               </p>
             )}
           </form>
 
-          <div className="mt-5 border-t border-slate-100 pt-4 dark:border-zinc-800">
+          <div className="mt-5 border-t border-line pt-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted">
                 Spot Tersimpan ({personalSpots.length})
               </h3>
             </div>
 
             {personalSpots.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500 dark:text-zinc-400">
+              <p className="mt-2 text-xs text-muted">
                 Belum ada spot pribadi tersimpan. Simpan titik mangkal andalanmu di sini.
               </p>
             ) : (
-              <ul className="mt-2.5 divide-y divide-slate-100 dark:divide-zinc-800">
+              <ul className="mt-2.5 divide-y divide-line">
                 {personalSpots.map((spot) => {
                   const mapUrl =
                     spot.lat !== null && spot.lng !== null
@@ -475,35 +449,36 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                       className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-slate-900 dark:text-zinc-100">
+                        <p className="truncate text-sm font-bold text-ink">
                           {spot.name}
                         </p>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+                        <p className="mt-0.5 text-xs text-muted">
                           {spot.tags.join(' · ')}
                           {spot.lat !== null && spot.lng !== null
                             ? ` · ${spot.lat.toFixed(4)}, ${spot.lng.toFixed(4)}`
                             : ''}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <a
                           href={mapUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           aria-label={`Buka ${spot.name} di Google Maps`}
-                          className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-line bg-card2 px-3 py-1.5 text-xs font-bold text-ink transition hover:border-accent/60"
                         >
                           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Maps</span>
                         </a>
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           onClick={() => onDeletePersonalSpot(spot.id)}
                           aria-label={`Hapus spot ${spot.name}`}
-                          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-zinc-500 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                          className="min-w-[38px] px-2 hover:text-danger"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
+                        </Button>
                       </div>
                     </li>
                   );
@@ -511,9 +486,9 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
               </ul>
             )}
           </div>
-        </section>
+        </Card>
 
-        {/* 2. Curated Bogor & Ciomas Spot Recommendations (Enhanced with 2-Hour Accuracy & GPS Distance) */}
+        {/* 2. Curated Bogor & Ciomas Spot Recommendations */}
         <section
           aria-labelledby="spot-list-heading"
           className="order-2 space-y-3 lg:order-none lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2"
@@ -522,15 +497,15 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
             <div>
               <h2
                 id="spot-list-heading"
-                className="text-base font-bold text-slate-900 dark:text-zinc-50 sm:text-lg"
+                className="text-base font-extrabold text-ink sm:text-lg"
               >
                 Rekomendasi Spot Bogor &amp; Ciomas
               </h2>
-              <p className="mt-0.5 text-xs font-medium text-slate-600 dark:text-zinc-400">
+              <p className="mt-0.5 text-xs font-medium text-muted">
                 {modeSummary}
               </p>
             </div>
-            <span className="font-mono-num text-xs font-bold text-[#EE4D2D] dark:text-[#FF7A59]">
+            <span className="font-mono-num text-xs font-extrabold text-accent">
               {hotspots.length} Titik Aktif
             </span>
           </div>
@@ -550,19 +525,18 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                 const isAnchored = spot.id === anchorSpotId;
 
                 return (
-                  <article
+                  <Card
+                    as="article"
                     key={spot.id}
-                    className={`rounded-3xl border p-4 shadow-xs transition-all duration-200 ${
-                      isAnchored
-                        ? 'border-[#EE4D2D]/60 bg-white dark:border-[#C6FF4A]/50 dark:bg-[#1A1A1A]'
-                        : 'border-slate-200 bg-white dark:border-white/[0.08] dark:bg-[#1A1A1A]'
-                    }`}
+                    variant={isAnchored ? 'accent' : 'default'}
+                    padding="md"
+                    className="transition-all duration-150"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                        <p className="text-xs font-medium text-muted">
                           {homeMode ? (
-                            <span className="font-bold text-amber-700 dark:text-amber-400">
+                            <span className="font-bold text-warn">
                               Koridor {item.rank}
                             </span>
                           ) : (
@@ -576,10 +550,10 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                           <span
                             className={`font-semibold ${
                               item.hotnessLevel === 'Sangat Ramai'
-                                ? 'text-[#EE4D2D] dark:text-[#FF7A59]'
+                                ? 'text-danger'
                                 : item.hotnessLevel === 'Ramai'
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : 'text-slate-600 dark:text-zinc-400'
+                                ? 'text-warn'
+                                : 'text-muted'
                             }`}
                           >
                             {item.hotnessLevel}
@@ -587,54 +561,51 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                           {item.distanceKm !== null && (
                             <>
                               <span aria-hidden="true"> · </span>
-                              <span className="font-mono-num font-semibold text-sky-700 dark:text-sky-400">
+                              <span className="font-mono-num font-semibold text-ink">
                                 {formatDistanceLabel(item.distanceKm)}
                               </span>
                             </>
                           )}
                         </p>
 
-                        <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-zinc-50">
+                        <h3 className="mt-1 text-base font-bold text-ink">
                           {spot.name}
                         </h3>
                       </div>
 
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <Badge
+                          variant={
                             item.accuracyTier === 'Tinggi'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                              ? 'lime-soft'
                               : item.accuracyTier === 'Sedang'
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                              : 'bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300'
-                          }`}
+                              ? 'amber'
+                              : 'neutral'
+                          }
                         >
                           <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                           <span className="font-mono-num">{item.accuracyPercent}% Akurat</span>
-                        </span>
+                        </Badge>
 
                         {spot.rainSafe && (
-                          <span
-                            title="Tersedia tempat berteduh"
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-400"
-                          >
+                          <Badge variant="neutral" title="Tersedia tempat berteduh">
                             <CloudRain className="h-3 w-3" aria-hidden="true" />
                             <span>Teduh</span>
-                          </span>
+                          </Badge>
                         )}
                       </div>
                     </div>
 
-                    <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-zinc-300">
+                    <p className="mt-1.5 text-sm leading-relaxed text-ink/85">
                       {spot.description}
                     </p>
 
-                    <p className="mt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    <p className="mt-1.5 text-xs font-medium text-accent">
                       {item.reason} · Jam ramai: <span className="font-mono-num">{item.activeHourWindowLabel}</span>
                     </p>
 
-                    <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-                      <strong className="font-semibold text-slate-700 dark:text-zinc-300">
+                    <p className="mt-1 text-xs text-muted">
+                      <strong className="font-semibold text-ink">
                         Berteduh:
                       </strong>{' '}
                       {spot.shelterNote}
@@ -645,29 +616,26 @@ export const RadarSpotTab: React.FC<RadarSpotTabProps> = ({
                         href={buildMapsDirectionsUrl(spot.lat, spot.lng, spot.name)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#EE4D2D] px-4 py-2 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#d93f20] active:scale-[0.98] sm:flex-none"
+                        className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-full border border-line bg-card2 px-4 py-2 text-xs font-extrabold uppercase tracking-wider text-ink transition hover:border-accent/60 active:scale-[0.98] sm:flex-none"
                       >
                         <Navigation className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span>Buka Rute Maps</span>
                       </a>
 
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="md"
                         onClick={() => {
                           setHasManualSelection(true);
                           setAnchorSpotId(spot.id);
                           onNotify(`Titik radar & timer disetel ke ${spot.name}`);
                         }}
-                        className={`inline-flex min-h-[44px] items-center justify-center rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
-                          isAnchored
-                            ? 'border-[#EE4D2D]/40 bg-[#EE4D2D]/10 text-[#EE4D2D] dark:border-[#FF7A59]/40 dark:text-[#FF7A59]'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800'
-                        }`}
+                        className={isAnchored ? 'border-accent/70 text-accent' : ''}
                       >
                         {isAnchored ? 'Dipantau di Radar' : 'Pantau di Radar'}
-                      </button>
+                      </Button>
                     </div>
-                  </article>
+                  </Card>
                 );
               })}
             </motion.div>

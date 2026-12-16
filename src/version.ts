@@ -4,9 +4,30 @@ export interface ChangelogEntry {
   changes: string[];
 }
 
-export const APP_VERSION = '1.5.2';
+export const APP_VERSION = '1.7';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.7',
+    date: '16 Desember 2026',
+    changes: [
+      'Penyatuan tema gelap menyeluruh dari satu sumber token (src/theme/tokens.ts & variabel CSS): latar #111111, kartu #1A1A1A, panel #222222, garis #2E2E2E, aksen utama lime #C6FF4A, bahaya #FF5A4F, dan peringatan amber #FFB020.',
+      'Komponen UI bersama baru (src/components/ui): Button, Chip, Card, SectionHeader, Toggle, Input, ProgressBar, dan Badge dengan radius tombol penuh, radius kartu besar, skala 4/8px, DM Sans untuk UI, dan JetBrains Mono untuk angka.',
+      'Hierarki visual satu tombol utama lime per layar tanpa warna oranye, biru, atau hijau kedua pada tombol maupun progress bar; biru hanya dipakai untuk titik posisi GPS "Anda" dan lingkaran akurasinya.',
+      'Peta Radar Spot dan Heatmap Order kini memakai tampilan gelap secara default lengkap dengan tombol pengalih "Peta Gelap / Peta Terang".',
+    ],
+  },
+  {
+    version: '1.6',
+    date: '16 Desember 2026',
+    changes: [
+      'Sistem label & target dinamis baru: CUAN! (hijau neon), STANDAR SNI (kuning amber), dan SAMPAH! (merah) dengan migrasi otomatis dari data lama EMAS/BAGUS/SAMPAH.',
+      'Pengaturan target realistis di Pengaturan: Target bersih bulanan (Rp4.000.000), hari kerja (26), jam on-bid harian (5 jam), bensin harian (Rp35.000), dan faktor CUAN! (1.25) dengan hitungan otomatis target kotor harian & T (Rp/jam on-bid), plus opsi "Atur batas manual".',
+      'Tombol MULAI ON-BID / BERHENTI di Beranda untuk mencatat sesi kerja harian, deteksi sesi > 12 jam, serta Kartu Pace Harian (pendapatan kotor vs target, Rp/jam on-bid vs T, status jalur, butuh Rp/jam sisa, perkiraan sisa order, dan estimasi bersih).',
+      'Dukungan edit jam on-bid manual per hari di Histori (atau perkiraan otomatis dari rentang jam trip) serta grafik Rp/jam on-bid per hari dengan garis T dan metrik produktivitas on-bid di Statistik.',
+      'Integrasi label dan perhitungan T/pace terbaru ke Nilai Order, Chat Asisten, Ekspor CSV, serta Cadangkan & Pulihkan.',
+    ],
+  },
   {
     version: '1.5.2',
     date: '15 Desember 2026',

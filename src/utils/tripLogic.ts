@@ -8,6 +8,7 @@ import type {
   TripSource,
 } from '../types/field';
 import { getWibClockContext } from './fieldLogic';
+import { classifyByRpPerHour, type TargetSettingsPick } from './targetAndOnBidLogic';
 
 export interface ScreenshotDraftCandidate {
   draftId: string;
@@ -149,14 +150,12 @@ export function classifyTripLabel(
   rpPerJam: number,
   durasiTotal: number,
   sumber: TripSource,
-  settings: Pick<AppSettings, 'bagusRpPerHour' | 'emasRpPerHour'>
+  settings: Partial<TargetSettingsPick>
 ): OrderQualityLabel | null {
   if (sumber === 'riwayat' || durasiTotal <= 0) {
     return null;
   }
-  if (rpPerJam >= settings.emasRpPerHour) return 'EMAS';
-  if (rpPerJam >= settings.bagusRpPerHour) return 'BAGUS';
-  return 'SAMPAH';
+  return classifyByRpPerHour(rpPerJam, settings);
 }
 
 export function calculateTripIncomeAndRate(params: {
@@ -166,7 +165,7 @@ export function calculateTripIncomeAndRate(params: {
   totalOverride?: number;
   poin: number;
   durasi: TripDurationBreakdown;
-  settings: Pick<AppSettings, 'bagusRpPerHour' | 'emasRpPerHour' | 'incentivePerPoint'>;
+  settings: Partial<TargetSettingsPick> & Pick<AppSettings, 'incentivePerPoint'>;
 }): {
   biayaPengantaran: number;
   tip: number;

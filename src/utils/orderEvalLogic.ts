@@ -10,6 +10,8 @@ import type {
 } from '../types/field';
 import { formatRupiah } from './fieldLogic';
 import { classifyOrderLabel } from './homeDashboardLogic';
+import { getLabelDisplayName } from './labelConfig';
+import { computeTargetMetrics } from './targetAndOnBidLogic';
 import { getCircularClockDiffMinutes, summarizeTripRestos } from './tripLogic';
 
 export type DurationSourceKind =
@@ -335,13 +337,14 @@ export function estimatePopupEvaluation(params: {
     tarifBersihRp = tarif !== null ? tarif - bbmRp : null;
   }
 
+  const metrics = computeTargetMetrics(settings);
   const label = classifyOrderLabel(rpPerJam, settings);
   const skor = Math.max(
     0,
-    Math.min(100, Math.round((rpPerJam / Math.max(1, settings.emasRpPerHour)) * 100))
+    Math.min(100, Math.round((rpPerJam / Math.max(1, metrics.cuanThreshold)) * 100))
   );
   const rekomendasi: PopupEvaluationDecision =
-    label === 'EMAS' || label === 'BAGUS' ? 'AMBIL' : 'SKIP';
+    label === 'CUAN' || label === 'STANDAR' ? 'AMBIL' : 'SKIP';
 
   const alasan: string[] = [];
 
@@ -373,25 +376,28 @@ export function estimatePopupEvaluation(params: {
     );
   }
 
+  const cuanName = getLabelDisplayName('CUAN');
+  const standarName = getLabelDisplayName('STANDAR');
+
   if (tarif === null) {
     alasan.push('Tarif belum terbaca — ketuk Koreksi untuk mengisi nominal');
-  } else if (label === 'EMAS') {
+  } else if (label === 'CUAN') {
     alasan.push(
-      `Rate ${formatRupiah(rpPerJam)}/jam melampaui batas EMAS (${formatRupiah(
-        settings.emasRpPerHour
-      )})`
+      `Rp/jam estimasi ${formatRupiah(rpPerJam)} vs T ${formatRupiah(
+        metrics.targetRpPerHour
+      )} (melampaui batas ${cuanName} ${formatRupiah(metrics.cuanThreshold)})`
     );
-  } else if (label === 'BAGUS') {
+  } else if (label === 'STANDAR') {
     alasan.push(
-      `Rate ${formatRupiah(rpPerJam)}/jam masuk batas BAGUS (${formatRupiah(
-        settings.bagusRpPerHour
-      )})`
+      `Rp/jam estimasi ${formatRupiah(rpPerJam)} vs T ${formatRupiah(
+        metrics.targetRpPerHour
+      )} (masuk batas ${standarName} ${formatRupiah(metrics.standarThreshold)})`
     );
   } else {
     alasan.push(
-      `Rate ${formatRupiah(rpPerJam)}/jam di bawah batas BAGUS (${formatRupiah(
-        settings.bagusRpPerHour
-      )})`
+      `Rp/jam estimasi ${formatRupiah(rpPerJam)} vs T ${formatRupiah(
+        metrics.targetRpPerHour
+      )} (di bawah batas ${standarName} ${formatRupiah(metrics.standarThreshold)})`
     );
   }
 

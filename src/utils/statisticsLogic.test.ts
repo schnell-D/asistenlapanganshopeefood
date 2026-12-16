@@ -55,9 +55,9 @@ function makeTrip(overrides: {
   const label = !lengkap
     ? null
     : rpPerJam >= DEFAULT_APP_SETTINGS.emasRpPerHour
-    ? 'EMAS'
+    ? 'CUAN'
     : rpPerJam >= DEFAULT_APP_SETTINGS.bagusRpPerHour
-    ? 'BAGUS'
+    ? 'STANDAR'
     : 'SAMPAH';
 
   const orderCount = overrides.ordersCount ?? (overrides.gabungan ? 2 : 1);
@@ -112,9 +112,9 @@ function makeEval(overrides: Partial<PopupEvaluationRecord>): PopupEvaluationRec
     restos: overrides.restos ?? [overrides.resto ?? 'Mie Gacoan'],
     tarif: overrides.tarif ?? 15000,
     tip: overrides.tip ?? 0,
-    label: overrides.label ?? 'EMAS',
+    label: overrides.label ?? 'CUAN',
     estimasiMenit: overrides.estimasiMenit ?? 25,
-    rpPerJam: overrides.rpPerJam ?? 36000,
+    rpPerJam: overrides.rpPerJam ?? 50000,
     mode: overrides.mode ?? 'baru',
     keputusan: overrides.keputusan ?? 'AMBIL',
     cod: Boolean(overrides.cod),
@@ -147,16 +147,16 @@ test('computePerRestoStats enforces minimum 2 trips, computes waits, tags SERING
       resto: 'Hokben Bogor',
       tarif: 12000,
     }),
-    // Gacoan: 2 trips, fast wait (4m, 6m -> avg 5m), 30.000/jam (EMAS)
+    // Gacoan: 2 trips, fast wait (4m, 6m -> avg 5m), 48.000/jam (CUAN >= 47211)
     makeTrip({
       id: 'g1',
       tanggal: '2026-12-14',
       jamDiterima: '12:00',
       jamTiba: '12:05',
       jamDiambil: '12:09', // wait 4
-      jamSelesai: '12:30', // total 30m, tarif 15000 -> 30000/jam
+      jamSelesai: '12:30', // total 30m, tarif 24000 -> 48000/jam
       resto: 'Mie Gacoan',
-      tarif: 15000,
+      tarif: 24000,
     }),
     makeTrip({
       id: 'g2',
@@ -164,9 +164,9 @@ test('computePerRestoStats enforces minimum 2 trips, computes waits, tags SERING
       jamDiterima: '13:00',
       jamTiba: '13:03',
       jamDiambil: '13:09', // wait 6
-      jamSelesai: '13:30', // total 30m, tarif 15000 -> 30000/jam
+      jamSelesai: '13:30', // total 30m, tarif 24000 -> 48000/jam
       resto: 'Mie Gacoan',
-      tarif: 15000,
+      tarif: 24000,
     }),
     // Only 1 trip -> MUST NOT appear in per-resto list
     makeTrip({
@@ -194,10 +194,10 @@ test('computePerRestoStats enforces minimum 2 trips, computes waits, tags SERING
   const perResto = computePerRestoStats(trips, DEFAULT_APP_SETTINGS);
   assert.equal(perResto.length, 2);
   assert.equal(perResto[0].restoName, 'Mie Gacoan');
-  assert.equal(perResto[0].avgRpPerJam, 30000);
+  assert.equal(perResto[0].avgRpPerJam, 48000);
   assert.equal(perResto[0].avgWaitMin, 5);
   assert.equal(perResto[0].avgPickupMin, 4);
-  assert.equal(perResto[0].dominantLabel, 'EMAS');
+  assert.equal(perResto[0].dominantLabel, 'CUAN');
   assert.equal(perResto[0].isSeringLama, false);
 
   assert.equal(perResto[1].restoName, 'HokBen Bogor');
@@ -273,11 +273,11 @@ test('computeSummaryStats calculates Rp/jam aktif vs Rp/jam termasuk jeda across
 
 test('computeHourlySlotStats and computeWeekdayStats group trips into 2-hour buckets and Sen-Min with lowData flags', () => {
   const trips: Trip[] = [
-    // 2026-12-14 is Monday (Senin); 3 trips at 10-12 => NOT lowData
-    makeTrip({ id: 'm1', tanggal: '2026-12-14', jamDiterima: '10:05', jamSelesai: '10:35', resto: 'A', tarif: 15000 }), // 30k
-    makeTrip({ id: 'm2', tanggal: '2026-12-14', jamDiterima: '11:10', jamSelesai: '11:40', resto: 'A', tarif: 12000 }), // 24k
-    makeTrip({ id: 'm3', tanggal: '2026-12-14', jamDiterima: '11:45', jamSelesai: '12:15', resto: 'A', tarif: 12000 }), // 24k
-    // 2026-12-13 is Sunday (Minggu); 1 trip at 16-18 => lowData = true
+    // 2026-12-14 is Monday (Senin); 3 trips at 10-12 => NOT lowData, avg (54k+48k+48k)/3 = 50k => CUAN
+    makeTrip({ id: 'm1', tanggal: '2026-12-14', jamDiterima: '10:05', jamSelesai: '10:35', resto: 'A', tarif: 27000 }), // 54k
+    makeTrip({ id: 'm2', tanggal: '2026-12-14', jamDiterima: '11:10', jamSelesai: '11:40', resto: 'A', tarif: 24000 }), // 48k
+    makeTrip({ id: 'm3', tanggal: '2026-12-14', jamDiterima: '11:45', jamSelesai: '12:15', resto: 'A', tarif: 24000 }), // 48k
+    // 2026-12-13 is Sunday (Minggu); 1 trip at 16-18 => lowData = true, 18k => SAMPAH
     makeTrip({ id: 'su1', tanggal: '2026-12-13', jamDiterima: '16:20', jamSelesai: '16:50', resto: 'B', tarif: 9000 }), // 18k
   ];
 
@@ -285,8 +285,8 @@ test('computeHourlySlotStats and computeWeekdayStats group trips into 2-hour buc
   const slot10 = hourly.find((h) => h.shortRange === '10-12');
   const slot16 = hourly.find((h) => h.shortRange === '16-18');
   assert.equal(slot10?.tripCount, 3);
-  assert.equal(slot10?.avgRpPerJam, 26000);
-  assert.equal(slot10?.qualityLabel, 'EMAS');
+  assert.equal(slot10?.avgRpPerJam, 50000);
+  assert.equal(slot10?.qualityLabel, 'CUAN');
   assert.equal(slot10?.lowData, false);
 
   assert.equal(slot16?.tripCount, 1);
@@ -304,17 +304,17 @@ test('computeHourlySlotStats and computeWeekdayStats group trips into 2-hour buc
   assert.equal(weekdays[6].lowData, true);
 });
 
-test('computeEvaluationAccuracy computes MAE, <=5 min percent, and label distribution with AMBIL%', () => {
+test('computeEvaluationAccuracy computes MAE, <=5 min percent, and dynamically recalculated label distribution', () => {
   const evals: PopupEvaluationRecord[] = [
-    makeEval({ id: '1', label: 'EMAS', keputusan: 'AMBIL', estimasiMenit: 25, actualDurasiMenit: 28 }), // diff 3 (<=5)
-    makeEval({ id: '2', label: 'EMAS', keputusan: 'AMBIL', estimasiMenit: 20, actualDurasiMenit: 25 }), // diff 5 (<=5)
-    makeEval({ id: '3', label: 'BAGUS', keputusan: 'AMBIL', estimasiMenit: 22, actualDurasiMenit: 30 }), // diff 8 (>5)
-    makeEval({ id: '4', label: 'BAGUS', keputusan: 'SKIP' }),
-    makeEval({ id: '5', label: 'SAMPAH', keputusan: 'SKIP' }),
-    makeEval({ id: '6', label: 'SAMPAH', keputusan: 'AMBIL' }),
+    makeEval({ id: '1', label: 'CUAN', rpPerJam: 50000, keputusan: 'AMBIL', estimasiMenit: 25, actualDurasiMenit: 28 }), // diff 3 (<=5)
+    makeEval({ id: '2', label: 'CUAN', rpPerJam: 49000, keputusan: 'AMBIL', estimasiMenit: 20, actualDurasiMenit: 25 }), // diff 5 (<=5)
+    makeEval({ id: '3', label: 'STANDAR', rpPerJam: 40000, keputusan: 'AMBIL', estimasiMenit: 22, actualDurasiMenit: 30 }), // diff 8 (>5)
+    makeEval({ id: '4', label: 'STANDAR', rpPerJam: 38000, keputusan: 'SKIP' }),
+    makeEval({ id: '5', label: 'SAMPAH', rpPerJam: 20000, keputusan: 'SKIP' }),
+    makeEval({ id: '6', label: 'SAMPAH', rpPerJam: 18000, keputusan: 'AMBIL' }),
   ];
 
-  const acc = computeEvaluationAccuracy(evals);
+  const acc = computeEvaluationAccuracy(evals, DEFAULT_APP_SETTINGS);
   assert.equal(acc.totalEvaluations, 6);
   assert.equal(acc.matchedCount, 3);
   // (3 + 5 + 8) / 3 = 5.333 -> 5.3
@@ -322,13 +322,13 @@ test('computeEvaluationAccuracy computes MAE, <=5 min percent, and label distrib
   assert.equal(acc.within5MinCount, 2);
   assert.equal(acc.within5MinPercent, 67);
 
-  const emasDist = acc.labelDistribution.find((d) => d.label === 'EMAS');
-  const bagusDist = acc.labelDistribution.find((d) => d.label === 'BAGUS');
+  const cuanDist = acc.labelDistribution.find((d) => d.label === 'CUAN');
+  const standarDist = acc.labelDistribution.find((d) => d.label === 'STANDAR');
   const sampahDist = acc.labelDistribution.find((d) => d.label === 'SAMPAH');
-  assert.equal(emasDist?.count, 2);
-  assert.equal(emasDist?.ambilPercent, 100);
-  assert.equal(bagusDist?.count, 2);
-  assert.equal(bagusDist?.ambilPercent, 50);
+  assert.equal(cuanDist?.count, 2);
+  assert.equal(cuanDist?.ambilPercent, 100);
+  assert.equal(standarDist?.count, 2);
+  assert.equal(standarDist?.ambilPercent, 50);
   assert.equal(sampahDist?.count, 2);
   assert.equal(sampahDist?.ambilPercent, 50);
 });
@@ -370,7 +370,7 @@ test('generateAutoInsights respects max 4 insights and >= 3 trips threshold per 
   assert.equal(richFull.hasSufficientData, true);
   assert.ok(richFull.insights.length >= 3 && richFull.insights.length <= 4);
   assert.ok(richFull.insights[0].includes('Hokben'));
-  assert.ok(richFull.insights[0].includes('di bawah batas BAGUS'));
+  assert.ok(richFull.insights[0].includes('di bawah batas STANDAR SNI'));
   assert.ok(richFull.insights.some((s) => s.includes('Jam 12-14 paling tinggi')));
   assert.ok(richFull.insights.some((s) => s.includes('Order gabungan')));
 

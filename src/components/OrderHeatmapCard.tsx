@@ -8,8 +8,9 @@ import {
   TileLayer,
   useMap,
 } from 'react-leaflet';
-import { Eye, Flame, MapPin, WifiOff } from 'lucide-react';
+import { Eye, Flame, MapPin, Moon, Package, ShoppingBag, Sun, WifiOff } from 'lucide-react';
 import { BOGOR_SAMPLE_HEAT_POINTS } from '../data/bogorGeo';
+import { MAP_TOKENS } from '../theme/tokens';
 import type { OrderLog } from '../types/field';
 import { getWibClockContext } from '../utils/fieldLogic';
 import {
@@ -18,11 +19,14 @@ import {
   type HeatmapServiceFilter,
 } from '../utils/heatmapLogic';
 import { BOGOR_HEATMAP_CENTER, OSM_TILE_LAYERS } from '../utils/osmMapLogic';
+import { Button } from './ui/Button';
+import { Card } from './ui/Card';
+import { Chip } from './ui/Chip';
+import { SectionHeader } from './ui/SectionHeader';
 
 interface OrderHeatmapCardProps {
   orders: OrderLog[];
   todayDateKey: string;
-  isDarkMode: boolean;
 }
 
 interface PlottedHeatPoint {
@@ -65,6 +69,7 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
 }) => {
   const [serviceFilter, setServiceFilter] = useState<HeatmapServiceFilter>('all');
   const [showPreview, setShowPreview] = useState(false);
+  const [isMapDark, setIsMapDark] = useState(true);
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -152,31 +157,24 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
   const showOfflineBanner = !isOnline || hasTileFailure;
 
   return (
-    <section
+    <Card
+      as="section"
       aria-labelledby="heatmap-heading"
       data-testid="order-heatmap-card"
-      className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#1A1A1A] sm:p-5"
+      padding="md"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Flame className="h-5 w-5 text-[#EE4D2D] dark:text-[#C6FF4A]" aria-hidden="true" />
-            <h2
-              id="heatmap-heading"
-              className="text-base font-bold text-slate-900 dark:text-white"
-            >
-              Heatmap Intensitas Order
-            </h2>
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
-            Sebaran koordinat order hari ini di peta OpenStreetMap Bogor &amp; Ciomas.
-          </p>
-        </div>
+        <SectionHeader
+          headingId="heatmap-heading"
+          title="Heatmap Intensitas Order"
+          subtitle="Sebaran koordinat order hari ini di peta OpenStreetMap Bogor & Ciomas."
+          icon={<Flame className="h-5 w-5" />}
+        />
 
         <div
           role="group"
           aria-label="Filter layanan pada heatmap"
-          className="inline-flex rounded-xl bg-slate-100 p-1 dark:bg-zinc-800"
+          className="flex items-center gap-1.5"
         >
           {(
             [
@@ -185,29 +183,24 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
               { id: 'SPX', label: 'SPX' },
             ] as const
           ).map((item) => (
-            <button
+            <Chip
               key={item.id}
-              type="button"
+              variant="neutral"
+              active={serviceFilter === item.id}
               onClick={() => {
                 setServiceFilter(item.id);
                 setSelectedPointId(null);
               }}
-              aria-pressed={serviceFilter === item.id}
-              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-all whitespace-nowrap ${
-                serviceFilter === item.id
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-950 dark:text-zinc-50'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-              }`}
             >
               {item.label}
-            </button>
+            </Chip>
           ))}
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
         <p>
-          <span className="font-mono-num font-bold text-slate-900 dark:text-zinc-100">
+          <span className="font-mono-num font-bold text-ink">
             {plottedPoints.length}
           </span>{' '}
           {showPreview ? 'titik contoh Bogor' : 'order GPS terplot hari ini'}
@@ -216,7 +209,7 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
               <span aria-hidden="true"> · </span>
               <span>
                 Zona terpanas:{' '}
-                <strong className="font-semibold text-[#EE4D2D] dark:text-[#C6FF4A]">
+                <strong className="font-semibold text-accent">
                   {activeHottestZone}
                 </strong>
               </span>
@@ -224,38 +217,53 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
           )}
         </p>
 
-        <button
-          type="button"
-          data-testid="heatmap-preview-btn"
-          onClick={() => {
-            setShowPreview((v) => !v);
-            setSelectedPointId(null);
-          }}
-          aria-pressed={showPreview}
-          className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-            showPreview
-              ? 'border-[#EE4D2D]/50 bg-[#EE4D2D]/10 text-[#EE4D2D] dark:border-[#C6FF4A]/50 dark:text-[#C6FF4A]'
-              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
-          }`}
-        >
-          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{showPreview ? 'Tutup Contoh' : 'Pratinjau Contoh'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="heatmap-map-theme-toggle"
+            onClick={() => setIsMapDark((v) => !v)}
+          >
+            {isMapDark ? (
+              <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{isMapDark ? 'Peta Terang' : 'Peta Gelap'}</span>
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="heatmap-preview-btn"
+            onClick={() => {
+              setShowPreview((v) => !v);
+              setSelectedPointId(null);
+            }}
+            aria-pressed={showPreview}
+            className={showPreview ? 'border-accent/70 text-accent' : ''}
+          >
+            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{showPreview ? 'Tutup Contoh' : 'Pratinjau Contoh'}</span>
+          </Button>
+        </div>
       </div>
 
       {/* Leaflet OpenStreetMap Weighted-Circle Heatmap */}
       <div
         data-testid="bogor-heatmap-map"
-        className="relative isolate z-0 mt-3 h-[340px] w-full overflow-hidden rounded-2xl border border-slate-300/90 bg-[#E8EAED] dark:border-zinc-800 dark:bg-[#1B232E] sm:h-[390px]"
+        className={`relative isolate z-0 mt-3 h-[340px] w-full overflow-hidden rounded-2xl border border-line bg-canvas sm:h-[390px] ${
+          isMapDark ? 'sf-map-dark' : ''
+        }`}
       >
         {showOfflineBanner && (
           <div
             role="status"
             data-testid="heatmap-offline-banner"
-            className="pointer-events-auto absolute bottom-8 left-2.5 z-[850] max-w-[260px] rounded-xl border border-amber-400/40 bg-[#111111]/95 px-3 py-2 text-[11px] text-amber-200 shadow-lg"
+            className="pointer-events-auto absolute bottom-8 left-2.5 z-[850] max-w-[260px] rounded-2xl border border-warn/45 bg-card/95 px-3 py-2 text-[11px] text-warn shadow-lg"
           >
             <div className="flex items-start gap-2">
-              <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+              <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
               <p className="leading-snug">
                 {!isOnline
                   ? 'Mode offline: peta dasar tidak termuat, lingkaran sebaran order tetap tampil.'
@@ -285,10 +293,13 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
 
           <HeatmapBoundsController points={plottedPoints} />
 
-          {/* Weighted Heat Circles (outer + core) */}
+          {/* Weighted Heat Circles using Theme Tokens */}
           {plottedPoints.map((pt) => {
-            const outerColor = pt.service === 'Food' ? '#FB923C' : '#38BDF8';
-            const coreColor = pt.service === 'Food' ? '#EA4335' : '#1A73E8';
+            const outerColor = MAP_TOKENS.heatOuterDefault;
+            const coreColor =
+              pt.nearbyIntensity > 0.5
+                ? MAP_TOKENS.heatCoreDense
+                : MAP_TOKENS.heatOuterDefault;
             return (
               <React.Fragment key={`heat-${pt.id}`}>
                 <Circle
@@ -316,14 +327,15 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
           {/* Interactive Order Points */}
           {plottedPoints.map((pt) => {
             const isSelected = selectedPointId === pt.id;
-            const dotColor = pt.service === 'Food' ? '#EA4335' : '#1A73E8';
+            const dotColor =
+              pt.service === 'Food' ? MAP_TOKENS.heatDotFood : MAP_TOKENS.heatDotSpx;
             return (
               <CircleMarker
                 key={`pin-${pt.id}`}
                 center={[pt.lat, pt.lng]}
                 radius={isSelected ? 8 : 6}
                 pathOptions={{
-                  color: '#ffffff',
+                  color: MAP_TOKENS.markerDarkInk,
                   weight: 2,
                   fillColor: dotColor,
                   fillOpacity: 1,
@@ -333,11 +345,11 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
                 }}
               >
                 <Popup maxWidth={210}>
-                  <div className="text-slate-900">
+                  <div className="text-ink">
                     <p className="text-xs font-bold">
                       {pt.service === 'Food' ? 'ShopeeFood' : 'SPX Instant'} · {pt.zoneName}
                     </p>
-                    <p className="font-mono-num mt-0.5 text-[11px] text-slate-600">
+                    <p className="font-mono-num mt-0.5 text-[11px] text-muted">
                       {pt.timeLabel}
                     </p>
                   </div>
@@ -349,44 +361,44 @@ export const OrderHeatmapCard: React.FC<OrderHeatmapCardProps> = ({
       </div>
 
       {!showPreview && plottedPoints.length === 0 && (
-        <div className="mt-3 flex items-start gap-2 rounded-xl bg-slate-100/80 p-3 text-xs text-slate-600 dark:bg-zinc-800/60 dark:text-zinc-300">
-          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#EE4D2D]" aria-hidden="true" />
+        <Card variant="inset" padding="sm" className="mt-3 flex items-start gap-2 text-xs text-muted">
+          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
           <div>
             {dataset.outsidePoints.length > 0 ? (
               <p>
-                Ada <strong>{dataset.outsidePoints.length}</strong> order hari ini dengan GPS di luar area peta Bogor &amp; Ciomas.
+                Ada <strong className="text-ink">{dataset.outsidePoints.length}</strong> order hari ini dengan GPS di luar area peta Bogor &amp; Ciomas.
               </p>
             ) : (
               <p>
-                Belum ada order hari ini dengan koordinat GPS di Bogor. Aktifkan izin lokasi lalu tekan <strong>+ Food</strong> / <strong>+ SPX</strong>, atau klik <strong>Pratinjau Contoh</strong> untuk melihat simulasi kepadatan.
+                Belum ada order hari ini dengan koordinat GPS di Bogor. Aktifkan izin lokasi lalu tekan <strong className="text-ink">+ Food</strong> / <strong className="text-ink">+ SPX</strong>, atau klik <strong className="text-ink">Pratinjau Contoh</strong> untuk melihat simulasi kepadatan.
               </p>
             )}
           </div>
-        </div>
+        </Card>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-[11px] font-medium text-slate-500 dark:border-zinc-800 dark:text-zinc-400">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-[11px] font-medium text-muted">
         <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#EA4335]" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 text-ink">
+            <ShoppingBag className="h-3.5 w-3.5 text-ink" aria-hidden="true" />
             <span>Food</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#1A73E8]" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 text-muted">
+            <Package className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
             <span>SPX</span>
           </span>
         </div>
 
         <div className="flex items-center gap-1.5" aria-label="Skala intensitas panas">
           <span>Sepi</span>
-          <div className="flex h-2 w-20 overflow-hidden rounded-full">
-            {['#FDE047', '#FDBA74', '#FB923C', '#F97316', '#EA4335'].map((hex, i) => (
+          <div className="flex h-2 w-20 overflow-hidden rounded-full border border-line">
+            {MAP_TOKENS.heatScale.map((hex, i) => (
               <span key={i} className="h-full flex-1" style={{ backgroundColor: hex }} />
             ))}
           </div>
           <span>Padat</span>
         </div>
       </div>
-    </section>
+    </Card>
   );
 };

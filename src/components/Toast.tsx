@@ -31,20 +31,18 @@ export const Toast: React.FC<ToastProps> = ({ toast }) => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold shadow-xl sm:text-sm ${
-              isError
-                ? 'border-rose-500/50 bg-[#241215] text-rose-100'
-                : 'border-[#C6FF4A]/40 bg-[#1A1A1A] text-white'
+            className={`flex items-center gap-2 rounded-2xl border bg-card px-4 py-2.5 text-xs font-bold text-ink shadow-xl sm:text-sm ${
+              isError ? 'border-danger/60' : 'border-accent/55'
             }`}
           >
             {isError ? (
               <AlertCircle
-                className="h-4 w-4 shrink-0 text-rose-400"
+                className="h-4 w-4 shrink-0 text-danger"
                 aria-hidden="true"
               />
             ) : (
               <CheckCircle2
-                className="h-4 w-4 shrink-0 text-[#C6FF4A]"
+                className="h-4 w-4 shrink-0 text-accent"
                 aria-hidden="true"
               />
             )}

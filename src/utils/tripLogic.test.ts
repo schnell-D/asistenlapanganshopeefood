@@ -64,32 +64,32 @@ test('rpPerJam excludes tagihTunai, counts poin only when incentivePerPoint > 0,
     jamSelesai: '12:30', // 30 mins
   });
 
-  // With incentivePerPoint = 0: poin is ignored, total = 10000 + 2000 = 12000 -> 24000/hr -> EMAS
+  // With incentivePerPoint = 0: poin is ignored, total = 22000 + 2000 = 24000 -> 48000/hr -> CUAN (>= 47211)
   const calcZeroPoin = calculateTripIncomeAndRate({
     sumber: 'rincian',
-    biayaPengantaran: 10000,
+    biayaPengantaran: 22000,
     tip: 2000,
     poin: 5,
     durasi,
     settings: { ...DEFAULT_APP_SETTINGS, incentivePerPoint: 0 },
   });
-  assert.equal(calcZeroPoin.total, 12000);
-  assert.equal(calcZeroPoin.rpPerJam, 24000);
-  assert.equal(calcZeroPoin.label, 'EMAS');
+  assert.equal(calcZeroPoin.total, 24000);
+  assert.equal(calcZeroPoin.rpPerJam, 48000);
+  assert.equal(calcZeroPoin.label, 'CUAN');
   assert.equal(calcZeroPoin.lengkap, true);
 
-  // With incentivePerPoint = 1000: 10000 + 0 + (2*1000) = 12000 over 30 min -> 24000/hr -> EMAS
+  // With incentivePerPoint = 1000: 22000 + 0 + (2*1000) = 24000 over 30 min -> 48000/hr -> CUAN
   const calcWithPoin = calculateTripIncomeAndRate({
     sumber: 'rincian',
-    biayaPengantaran: 10000,
+    biayaPengantaran: 22000,
     tip: 0,
     poin: 2,
     durasi,
     settings: { ...DEFAULT_APP_SETTINGS, incentivePerPoint: 1000 },
   });
-  assert.equal(calcWithPoin.total, 10000); // total stays biaya + tip
-  assert.equal(calcWithPoin.rpPerJam, 24000);
-  assert.equal(calcWithPoin.label, 'EMAS');
+  assert.equal(calcWithPoin.total, 22000); // total stays biaya + tip
+  assert.equal(calcWithPoin.rpPerJam, 48000);
+  assert.equal(calcWithPoin.label, 'CUAN');
 
   // COD tagihTunai negative does NOT inflate income
   const codTrip = buildTripFromCandidate(
@@ -100,7 +100,7 @@ test('rpPerJam excludes tagihTunai, counts poin only when incentivePerPoint > 0,
       tagihTunai: -55000,
       cod: false, // should become true automatically from negative tagihTunai
       jamDiterima: '12:00',
-      jamSelesai: '12:30', // 9000 / 30 * 60 = 18000 -> SAMPAH (< 20000)
+      jamSelesai: '12:30', // 9000 / 30 * 60 = 18000 -> SAMPAH (< 37769)
     }),
     DEFAULT_APP_SETTINGS
   );
@@ -109,8 +109,8 @@ test('rpPerJam excludes tagihTunai, counts poin only when incentivePerPoint > 0,
   assert.equal(codTrip.rpPerJam, 18000);
   assert.equal(codTrip.label, 'SAMPAH');
 
-  // BAGUS threshold check (20000..23999)
-  assert.equal(classifyTripLabel(21000, 30, 'rincian', DEFAULT_APP_SETTINGS), 'BAGUS');
+  // STANDAR threshold check (37769..47210)
+  assert.equal(classifyTripLabel(40000, 30, 'rincian', DEFAULT_APP_SETTINGS), 'STANDAR');
 
   // Riwayat without duration must have null label & lengkap=false
   const riwayatTrip = buildTripFromCandidate(
@@ -260,7 +260,7 @@ test('Rincian upload merges into matching Riwayat trip (same tanggal, total, fin
   assert.equal(upgraded.orders[0].resto, 'Martabak Air Mancur'); // Preserved from Riwayat!
   assert.equal(upgraded.durasi.total, 30);
   assert.equal(upgraded.rpPerJam, 30000);
-  assert.equal(upgraded.label, 'EMAS');
+  assert.equal(upgraded.label, 'SAMPAH'); // 30000 < T (37769)
 });
 
 test('Indonesian date header parsing and Histori date grouping work as expected', () => {

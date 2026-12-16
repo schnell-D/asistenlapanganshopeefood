@@ -75,22 +75,23 @@ test('duration priority selects (a) popup estimasiMenit first with Sedang confid
   assert.equal(res.durationSource, 'popup');
   assert.equal(res.estimasiMenit, 15);
   assert.equal(res.confidence, 'Sedang');
-  // (10000 + 2000) / 15 * 60 = 48000 -> EMAS
+  // (10000 + 2000) / 15 * 60 = 48000 -> CUAN (>= 47211)
   assert.equal(res.rpPerJam, 48000);
-  assert.equal(res.label, 'EMAS');
+  assert.equal(res.label, 'CUAN');
   assert.equal(res.skor, 100);
   assert.equal(res.rekomendasi, 'AMBIL');
+  assert.ok(res.alasan.some((a) => a.includes('vs T ')));
 });
 
 test('duration priority uses (b) same-resto history (min 2 -> Sedang, >=3 -> Tinggi)', () => {
   const twoRestoTrips = [
-    makeCompletedTrip({ id: '1', resto: 'HokBen - Pajajaran', tarif: 12000, durasiMenit: 28 }),
-    makeCompletedTrip({ id: '2', resto: 'HokBen Bogor', tarif: 14000, durasiMenit: 32 }),
+    makeCompletedTrip({ id: '1', resto: 'HokBen - Pajajaran', tarif: 24000, durasiMenit: 28 }),
+    makeCompletedTrip({ id: '2', resto: 'HokBen Bogor', tarif: 24000, durasiMenit: 32 }),
     makeCompletedTrip({ id: '3', resto: 'Mie Gacoan', tarif: 12000, durasiMenit: 18 }),
   ];
 
   const resTwo = estimatePopupEvaluation({
-    popup: EMPTY_POPUP,
+    popup: { ...EMPTY_POPUP, tarif: 24000 },
     mode: 'baru',
     trips: twoRestoTrips,
     settings: DEFAULT_APP_SETTINGS,
@@ -98,16 +99,16 @@ test('duration priority uses (b) same-resto history (min 2 -> Sedang, >=3 -> Tin
   assert.equal(resTwo.durationSource, 'resto_history');
   assert.equal(resTwo.estimasiMenit, 30);
   assert.equal(resTwo.confidence, 'Sedang');
-  // 12000 / 30 * 60 = 24000 -> EMAS (>= 24000)
-  assert.equal(resTwo.rpPerJam, 24000);
-  assert.equal(resTwo.label, 'EMAS');
+  // 24000 / 30 * 60 = 48000 -> CUAN (>= 47211)
+  assert.equal(resTwo.rpPerJam, 48000);
+  assert.equal(resTwo.label, 'CUAN');
 
   const threeRestoTrips = [
     ...twoRestoTrips,
-    makeCompletedTrip({ id: '4', resto: 'HokBen', tarif: 12000, durasiMenit: 36 }),
+    makeCompletedTrip({ id: '4', resto: 'HokBen', tarif: 24000, durasiMenit: 36 }),
   ];
   const resThree = estimatePopupEvaluation({
-    popup: EMPTY_POPUP,
+    popup: { ...EMPTY_POPUP, tarif: 21000 },
     mode: 'baru',
     trips: threeRestoTrips,
     settings: DEFAULT_APP_SETTINGS,
@@ -115,9 +116,9 @@ test('duration priority uses (b) same-resto history (min 2 -> Sedang, >=3 -> Tin
   assert.equal(resThree.durationSource, 'resto_history');
   assert.equal(resThree.estimasiMenit, 32); // (28+32+36)/3
   assert.equal(resThree.confidence, 'Tinggi');
-  // 12000 / 32 * 60 = 22500 -> BAGUS
-  assert.equal(resThree.rpPerJam, 22500);
-  assert.equal(resThree.label, 'BAGUS');
+  // 21000 / 32 * 60 = 39375 -> STANDAR (>= 37769, < 47211)
+  assert.equal(resThree.rpPerJam, 39375);
+  assert.equal(resThree.label, 'STANDAR');
   assert.equal(resThree.rekomendasi, 'AMBIL');
 });
 
@@ -211,27 +212,28 @@ test('Tambahan di resto mode computes marginal rate from history diff or Pengatu
 
   // Historical diff = 35 - 20 = 15 min
   const addonHist = estimatePopupEvaluation({
-    popup: { ...EMPTY_POPUP, tarif: 6500 },
+    popup: { ...EMPTY_POPUP, tarif: 12000 },
     mode: 'tambahan',
     trips,
     settings: DEFAULT_APP_SETTINGS,
   });
   assert.equal(addonHist.durationSource, 'addon_history');
   assert.equal(addonHist.estimasiMenit, 15);
-  assert.equal(addonHist.rpPerJam, 26000); // 6500/15*60 = 26000 -> EMAS
-  assert.equal(addonHist.label, 'EMAS');
+  assert.equal(addonHist.rpPerJam, 48000); // 12000/15*60 = 48000 -> CUAN (>= 47211)
+  assert.equal(addonHist.label, 'CUAN');
   assert.ok(addonHist.alasan[0].includes('15 menit'));
 
   // Without gabungan history -> Pengaturan default 12 min
   const addonDef = estimatePopupEvaluation({
-    popup: { ...EMPTY_POPUP, tarif: 5000 },
+    popup: { ...EMPTY_POPUP, tarif: 8000 },
     mode: 'tambahan',
     trips: [],
     settings: { ...DEFAULT_APP_SETTINGS, defaultAddonDurationMin: 12 },
   });
   assert.equal(addonDef.durationSource, 'addon_default');
   assert.equal(addonDef.estimasiMenit, 12);
-  assert.equal(addonDef.rpPerJam, 25000); // 5000/12*60 = 25000 -> EMAS
+  assert.equal(addonDef.rpPerJam, 40000); // 8000/12*60 = 40000 -> STANDAR (>= 37769)
+  assert.equal(addonDef.label, 'STANDAR');
   assert.ok(addonDef.alasan[0].includes('12 menit'));
 });
 
@@ -256,7 +258,7 @@ test('matchPopupEvaluationsWithImportedTrips pairs AMBIL evaluations to Rincian 
       restos: ['Mie Gacoan'],
       tarif: 14000,
       tip: 0,
-      label: 'EMAS',
+      label: 'CUAN',
       estimasiMenit: 25,
       rpPerJam: 33600,
       mode: 'baru',
@@ -273,7 +275,7 @@ test('matchPopupEvaluationsWithImportedTrips pairs AMBIL evaluations to Rincian 
       restos: ['Mie Gacoan'],
       tarif: 14000,
       tip: 0,
-      label: 'EMAS',
+      label: 'CUAN',
       estimasiMenit: 25,
       rpPerJam: 33600,
       mode: 'baru',

@@ -129,6 +129,13 @@ test('buildAssistantContext matches computeFullStatistics("30d"), strips API key
     built.context.statistik30Hari.jumlahTrip,
     expected30d.summary.jumlahTrip
   );
+  assert.equal(built.context.pengaturan.targetRpPerJamT, 37769);
+  assert.equal(built.context.pengaturan.targetKotorHarian, 188846);
+  assert.equal(typeof built.context.paceHarian.statusPace, 'string');
+  assert.equal(
+    built.context.statistik30Hari.rataRpPerJamOnBid,
+    expected30d.onBidMetrics.avgRpPerJamOnBid
+  );
   assert.equal(QUICK_CHAT_QUESTIONS.length, 5);
 });
 

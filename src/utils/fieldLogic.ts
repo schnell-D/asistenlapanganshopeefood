@@ -12,6 +12,8 @@ import type {
   TripEvalResult,
   WibClockContext,
 } from '../types/field';
+import { getLabelDisplayName, normalizeQualityLabel } from './labelConfig';
+import { classifyByRpPerHour } from './targetAndOnBidLogic';
 
 export const FUEL_KM_PER_LITER = 42;
 export const PERTALITE_PRICE_PER_LITER = 10000;
@@ -352,7 +354,7 @@ export function generateCsvReport(params: {
   orders: OrderLog[];
   finance: DailyFinance;
   popupEvaluations?: PopupEvaluationRecord[];
-  settings?: Pick<AppSettings, 'incentivePerPoint'>;
+  settings?: Partial<AppSettings>;
 }): string {
   const { orders, finance, popupEvaluations = [], settings } = params;
   const profit = calculateDailyNetProfit(finance);
@@ -432,6 +434,14 @@ export function generateCsvReport(params: {
     const safeMin = (val: unknown): number =>
       typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.round(val)) : 0;
 
+    const computedTripLabel =
+      rpPerJam > 0 && order.sumber !== 'riwayat'
+        ? classifyByRpPerHour(rpPerJam, settings ?? {})
+        : order.label
+        ? normalizeQualityLabel(order.label)
+        : null;
+    const tripLabelText = computedTripLabel ? getLabelDisplayName(computedTripLabel) : '-';
+
     lines.push(
       [
         index + 1,
@@ -458,7 +468,7 @@ export function generateCsvReport(params: {
         safeMin(order.durasi?.antar),
         safeMin(durTotal),
         rpPerJam,
-        order.label ?? '-',
+        tripLabelText,
         order.sumber ?? 'riwayat',
         order.lengkap ? 'Ya' : 'Tidak',
         order.lat ?? '-',
@@ -490,6 +500,11 @@ export function generateCsvReport(params: {
       ? Math.abs(ev.estimasiMenit - ev.actualDurasiMenit!)
       : '-';
 
+    const evalLabelCode =
+      ev.rpPerJam > 0
+        ? classifyByRpPerHour(ev.rpPerJam, settings ?? {})
+        : normalizeQualityLabel(ev.label);
+
     lines.push(
       [
         index + 1,
@@ -505,7 +520,7 @@ export function generateCsvReport(params: {
         hasActual ? ev.actualDurasiMenit! : '-',
         selisih,
         ev.rpPerJam,
-        ev.label,
+        evalLabelCode ? getLabelDisplayName(evalLabelCode) : '-',
         ev.keputusan,
         ev.gabungan ? 'Ya' : 'Tidak',
         ev.cod ? 'Ya' : 'Tidak',

@@ -20,7 +20,7 @@ function makeEval(id: string, tanggal: string, resto: string, tarif: number): Po
     restos: [resto],
     tarif,
     tip: 0,
-    label: 'EMAS',
+    label: 'CUAN',
     estimasiMenit: 25,
     rpPerJam: 30000,
     mode: 'baru',
